@@ -1,0 +1,11 @@
+[package]
+name = "footpedal-core"
+version = "0.1.0"
+edition = "2021"
+description = "FootPedal configuration protocol, record format and USB serial device access"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+anyhow = "1"
+serialport = { version = "4.10", default-features = false }

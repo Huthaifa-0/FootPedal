@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The configurator window may use core features; app commands are its own.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

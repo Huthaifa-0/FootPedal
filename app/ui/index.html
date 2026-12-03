@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Device – FootPedal settings</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="js/main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="app-header">
+    <p class="app-name">FootPedal settings</p>
+    <p id="connection-status" class="connection" role="status">Looking for your FootPedal…</p>
+  </header>
+
+  <nav aria-label="Sections">
+    <ul class="sections">
+      <li><button type="button" data-page="device" aria-current="page">Device</button></li>
+      <li><button type="button" data-page="pedals">Pedals</button></li>
+      <li><button type="button" data-page="test">Test pedals</button></li>
+      <li><button type="button" data-page="settings">Settings</button></li>
+    </ul>
+  </nav>
+
+  <main id="main" tabindex="-1">
+    <!-- Device overview -->
+    <section id="page-device" aria-labelledby="h-device">
+      <h1 id="h-device" tabindex="-1">Device</h1>
+      <p>Your FootPedal works on its own. You only need this app to change what the pedals do.</p>
+      <div id="device-problem" class="problem" hidden>
+        <h2>FootPedal not connected</h2>
+        <p id="device-problem-text"></p>
+      </div>
+      <dl id="device-facts" class="facts" hidden>
+        <div><dt>Connected by</dt><dd id="fact-transport"></dd></div>
+        <div><dt>USB</dt><dd id="fact-usb"></dd></div>
+        <div><dt>Bluetooth</dt><dd id="fact-bluetooth"></dd></div>
+        <div><dt>Pedal settings</dt><dd id="fact-settings"></dd></div>
+        <div><dt>Battery</dt><dd id="fact-battery"></dd></div>
+        <div><dt>Firmware</dt><dd id="fact-firmware"></dd></div>
+      </dl>
+      <div class="actions">
+        <button type="button" id="device-refresh">Check again</button>
+        <button type="button" id="device-to-pedals" class="primary">Change what the pedals do</button>
+      </div>
+    </section>
+
+    <!-- Pedal assignments -->
+    <section id="page-pedals" aria-labelledby="h-pedals" hidden>
+      <h1 id="h-pedals" tabindex="-1">Pedals</h1>
+      <p>Choose what each pedal does, then choose <strong>Save to device</strong>. Nothing changes on the FootPedal until you save.</p>
+      <p id="unsaved-notice" class="notice" hidden>You have changes that are not saved to the FootPedal yet.</p>
+      <form id="pedals-form" novalidate>
+        <div id="pedal-editors"></div>
+        <div class="actions">
+          <button type="submit" id="pedals-save" class="primary">Save to device</button>
+          <button type="button" id="pedals-undo">Undo changes</button>
+        </div>
+      </form>
+      <p id="pedals-message" class="message" role="status"></p>
+    </section>
+
+    <!-- Test pedals -->
+    <section id="page-test" aria-labelledby="h-test" hidden>
+      <h1 id="h-test" tabindex="-1">Test pedals</h1>
+      <p>Press each pedal. Its state appears below and is read out by screen readers.</p>
+      <p class="hint">While you test, the pedals still do their jobs on this computer (for example, holding Shift).</p>
+      <ul id="pedal-states" class="pedal-states">
+        <li id="state-1">Pedal 1: <strong>Released</strong></li>
+        <li id="state-2">Pedal 2: <strong>Released</strong></li>
+        <li id="state-3">Pedal 3: <strong>Released</strong></li>
+      </ul>
+      <p id="test-announce" class="visually-hidden" aria-live="polite"></p>
+      <p id="test-message" class="message" role="status"></p>
+    </section>
+
+    <!-- Settings -->
+    <section id="page-settings" aria-labelledby="h-settings" hidden>
+      <h1 id="h-settings" tabindex="-1">Settings</h1>
+
+      <h2>How this app looks</h2>
+      <fieldset class="choices">
+        <legend>Text size</legend>
+        <div><input type="radio" name="text-size" id="size-100" value="100"><label for="size-100">Normal</label></div>
+        <div><input type="radio" name="text-size" id="size-125" value="125"><label for="size-125">Large</label></div>
+        <div><input type="radio" name="text-size" id="size-150" value="150"><label for="size-150">Extra large</label></div>
+      </fieldset>
+      <div class="check">
+        <input type="checkbox" id="pref-contrast"><label for="pref-contrast">High contrast</label>
+      </div>
+      <p class="hint">These choices are saved on this computer. The app also follows your system's dark mode, contrast and zoom settings, and has no animations.</p>
+
+      <h2>FootPedal</h2>
+      <dl class="facts">
+        <div><dt>Firmware</dt><dd id="settings-firmware">Unknown</dd></div>
+        <div><dt>Settings protocol</dt><dd id="settings-protocol">Unknown</dd></div>
+      </dl>
+      <div class="actions stacked">
+        <button type="button" id="reset-button">Restore the default pedal actions…</button>
+        <button type="button" id="bonds-button">Forget all Bluetooth computers…</button>
+      </div>
+      <p id="settings-message" class="message" role="status"></p>
+
+      <h2>Help</h2>
+      <ul class="help">
+        <li>The default actions are: pedal 1 Shift, pedal 2 Ctrl, pedal 3 Alt (Option on a Mac).</li>
+        <li>To use Bluetooth, pair "FootPedal" in your computer's Bluetooth settings. A USB cable always takes over from Bluetooth.</li>
+        <li>After updating the FootPedal's firmware, a Mac may need you to forget "FootPedal" in Bluetooth settings and pair it again.</li>
+        <li>If this app cannot find the FootPedal, use a USB cable that carries data (not a charge-only cable) and close other programs that use it.</li>
+      </ul>
+    </section>
+  </main>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="actions">
+      <button type="button" id="confirm-cancel">Cancel</button>
+      <button type="button" id="confirm-ok" class="danger"></button>
+    </div>
+  </dialog>
+</body>
+</html>

@@ -47,6 +47,14 @@ name = "footpedal-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "footpedal-core",
+]
+
+[[package]]
+name = "footpedal-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
  "serialport",
 ]
 

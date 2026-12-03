@@ -79,6 +79,37 @@ fn key_name(usage: u8) -> String {
     }
 }
 
+/// Every non-modifier key a pedal can send, grouped for pickers, with the
+/// name `parse_action` accepts and its HID usage. Order: letters, digits,
+/// F1-F24, then named keys.
+pub fn key_catalog() -> Vec<(&'static str, String, u8)> {
+    let mut v = Vec::new();
+    for c in b'A'..=b'Z' {
+        v.push(("Letters", (c as char).to_string(), 0x04 + (c - b'A')));
+    }
+    for (i, d) in "1234567890".chars().enumerate() {
+        v.push(("Numbers", d.to_string(), 0x1E + i as u8));
+    }
+    for n in 1..=24u8 {
+        v.push(("Function keys", format!("F{n}"), if n <= 12 { 0x3A + n - 1 } else { 0x68 + n - 13 }));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (name, usage) in NAMED_KEYS {
+        if seen.insert(*usage) {
+            v.push(("Other keys", name.to_string(), *usage));
+        }
+    }
+    v
+}
+
+/// Left-hand modifiers offered as checkboxes: (label, bit).
+pub const MODIFIER_CHOICES: [(&str, u8); 4] = [("Ctrl", 0x01), ("Shift", 0x02), ("Alt / Option", 0x04), ("Cmd / Windows", 0x08)];
+
+/// Plain name of a key usage (e.g. "C", "F13", "SPACE", "Shift").
+pub fn key_label(usage: u8) -> String {
+    key_name(usage)
+}
+
 pub fn parse_action(spec: &str) -> Result<Action, String> {
     let spec = spec.trim();
     if spec.eq_ignore_ascii_case("none") {
@@ -176,6 +207,21 @@ mod tests {
         assert_eq!(parse_action("none"), Ok(Action::None));
         for bad in ["key:", "key:A+B", "key:NOPE", "mouse:side", "scroll:11", "scroll:0", "jump:1", "x"] {
             assert!(parse_action(bad).is_err(), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
+    fn catalog_names_parse_back_to_their_usage() {
+        let cat = key_catalog();
+        for must in ["A", "Z", "0", "F1", "F24", "SPACE", "ENTER", "UP", "PAGEDOWN"] {
+            assert!(cat.iter().any(|(_, n, _)| n == must), "{must} missing");
+        }
+        let mut usages: Vec<u8> = cat.iter().map(|(_, _, u)| *u).collect();
+        usages.sort();
+        usages.dedup();
+        assert_eq!(usages.len(), cat.len(), "each key listed once");
+        for (_, name, usage) in &cat {
+            assert_eq!(parse_action(&format!("key:{name}")), Ok(Action::Keyboard { modifiers: 0, key: *usage }), "{name}");
         }
     }
 

@@ -12,4 +12,4 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-serialport = { version = "4.10", default-features = false }
+footpedal-core = { path = "../footpedal-core" }

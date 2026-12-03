@@ -1,9 +1,7 @@
 //! footpedal: command-line client for the FootPedal configuration protocol.
 //! The pedals never need this tool; it only reads and changes their settings.
 
-mod actions;
-mod device;
-mod protocol;
+use footpedal_core::{actions, device, protocol};
 
 use std::time::Duration;
 

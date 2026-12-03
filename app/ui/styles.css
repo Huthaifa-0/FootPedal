@@ -1,0 +1,195 @@
+/* FootPedal settings: plain, high-contrast, large targets, no motion. */
+
+:root {
+  --bg: #ffffff;
+  --text: #111111;
+  --muted: #3d3d3d;
+  --line: #5a5a5a;
+  --accent: #0b4fc4;          /* 7.0:1 on white */
+  --accent-text: #ffffff;
+  --danger: #a1001b;
+  --notice-bg: #fff4c2;
+  --problem-bg: #fde8eb;
+  --focus: #0b4fc4;
+  --surface: #f3f5f9;
+  font-size: 112.5%;          /* 18px base; scaled by the text-size setting */
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121417;
+    --text: #f3f3f3;
+    --muted: #cfcfcf;
+    --line: #a9a9a9;
+    --accent: #8db4ff;
+    --accent-text: #0b1220;
+    --danger: #ff9aa8;
+    --notice-bg: #3a3000;
+    --problem-bg: #3d1218;
+    --focus: #ffd34d;
+    --surface: #1d2127;
+  }
+}
+
+/* Chosen in Settings, or requested by the system. */
+:root.high-contrast {
+  --bg: #000000;
+  --text: #ffffff;
+  --muted: #ffffff;
+  --line: #ffffff;
+  --accent: #ffff00;
+  --accent-text: #000000;
+  --danger: #ff8080;
+  --notice-bg: #000000;
+  --problem-bg: #000000;
+  --focus: #00ffff;
+  --surface: #000000;
+}
+
+:root.size-125 { font-size: 140.625%; }
+:root.size-150 { font-size: 168.75%; }
+
+* { box-sizing: border-box; }
+html { scroll-behavior: auto; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  line-height: 1.5;
+}
+
+h1 { font-size: 1.8rem; margin: 0.2em 0 0.4em; }
+h2 { font-size: 1.3rem; margin: 1.4em 0 0.4em; }
+p, li { max-width: 44rem; }
+.hint { color: var(--muted); }
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+h1:focus, main:focus { outline: none; }
+h1:focus-visible { outline: 3px solid var(--focus); }
+
+.skip-link {
+  position: absolute;
+  left: 0.5rem;
+  top: -10rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  padding: 0.6rem 1rem;
+  z-index: 10;
+}
+.skip-link:focus { top: 0.5rem; }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem 2rem;
+  padding: 0.8rem 1.5rem;
+  border-bottom: 2px solid var(--line);
+}
+.app-name { font-weight: 700; font-size: 1.15rem; margin: 0; }
+.connection { margin: 0; font-weight: 600; }
+
+nav { padding: 0.8rem 1.5rem 0; }
+.sections {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.sections button[aria-current="page"] {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  text-decoration: underline;   /* current page not shown by colour alone */
+  text-underline-offset: 0.25em;
+}
+
+main { padding: 0.5rem 1.5rem 3rem; max-width: 52rem; }
+
+button, select, input[type="number"] {
+  font: inherit;
+  min-height: 44px;
+  border: 2px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+button {
+  min-width: 44px;
+  padding: 0.45em 1.1em;
+  cursor: pointer;
+}
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 700; }
+button.danger { background: var(--danger); color: #ffffff; border-color: var(--danger); font-weight: 700; }
+:root.high-contrast button.danger { color: #000000; }
+button:disabled { opacity: 0.6; cursor: not-allowed; }
+select { padding: 0.3em 0.6em; max-width: 100%; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.8rem; margin: 1.4rem 0 0.6rem; }
+.actions.stacked { flex-direction: column; align-items: flex-start; }
+
+.facts { display: grid; gap: 0.4rem; margin: 1rem 0; }
+.facts div { display: grid; grid-template-columns: minmax(9rem, 14rem) 1fr; gap: 1rem; }
+.facts dt { font-weight: 700; }
+.facts dd { margin: 0; }
+
+.problem { background: var(--problem-bg); border: 2px solid var(--danger); padding: 0.4rem 1rem; border-radius: 6px; }
+.notice { background: var(--notice-bg); border: 2px solid var(--line); padding: 0.5rem 1rem; border-radius: 6px; font-weight: 600; }
+.message { font-weight: 600; min-height: 1.5em; }
+.message.error { color: var(--danger); }
+
+fieldset { border: 2px solid var(--line); border-radius: 8px; padding: 0.6rem 1.2rem 1rem; margin: 1.2rem 0; }
+legend { font-weight: 700; font-size: 1.2rem; padding: 0 0.4rem; }
+fieldset fieldset { border-width: 1px; margin: 0.8rem 0 0; }
+fieldset fieldset legend { font-size: 1rem; }
+
+.field { margin: 0.8rem 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; }
+.field label { font-weight: 600; }
+.current { margin: 0.2rem 0 0.6rem; }
+.error-text { color: var(--danger); font-weight: 700; margin: 0.3rem 0; }
+
+.check, .choices > div { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; }
+input[type="checkbox"], input[type="radio"] { width: 1.4em; height: 1.4em; margin: 0; accent-color: var(--accent); }
+.check label, .choices label { cursor: pointer; padding: 0.3em 0; }
+.modifiers { display: flex; flex-wrap: wrap; gap: 0.2rem 1.6rem; }
+
+.pedal-states { list-style: none; padding: 0; display: grid; gap: 0.8rem; }
+.pedal-states li { border: 2px solid var(--line); border-radius: 8px; padding: 0.8rem 1rem; font-size: 1.3rem; }
+.pedal-states li.pressed { border-width: 5px; border-color: var(--accent); }   /* text says "Pressed" too */
+
+.help li { margin: 0.4rem 0; }
+
+dialog {
+  border: 3px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  max-width: min(34rem, 92vw);
+  padding: 1rem 1.5rem;
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+
+@media (prefers-contrast: more) {
+  :root:not(.high-contrast) { --line: var(--text); --muted: var(--text); }
+}
+@media (forced-colors: active) {
+  button[aria-current="page"] { border: 3px solid CanvasText; }
+  .pedal-states li.pressed { border: 5px solid Highlight; }
+}

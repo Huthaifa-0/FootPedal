@@ -28,3 +28,8 @@ dist/
 # Python
 __pycache__/
 *.pyc
+
+# Configurator: compiled TypeScript, Tauri output
+app/ui/js/
+app/src-tauri/target/
+app/src-tauri/gen/
