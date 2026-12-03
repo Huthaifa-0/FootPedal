@@ -210,6 +210,7 @@ static void clear_all_releases_everything() {
 
 static void validation() {
   CHECK(validateConfig(defaultConfig()).ok());
+  CHECK(validateConfig(hardwareTestConfig()).ok());
 
   DeviceConfig c = defaultConfig();
   c.schemaVersion = 2;

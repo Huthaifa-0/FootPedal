@@ -35,6 +35,9 @@ stay thin.
 | Mapping engine | `src/actions/mapping_engine.{h,cpp}` | Yes |
 | Input state (ownership) | `src/output/input_state.{h,cpp}` | Yes |
 | Config types, defaults, validation | `src/config/*` | Yes |
+| Output manager | `src/output/output_manager.{h,cpp}` | Yes |
+| Transport interface | `src/transports/hid_transport.h` | Yes |
+| USB HID transport | `src/transports/usb_hid.{h,cpp}` | No (TinyUSB) |
 
 ## Action model (v1)
 
@@ -72,3 +75,70 @@ one key each can never fill it.
 
 Scroll steps add up until a transport takes them (`takeScroll`), and then reset
 to zero. The total is clamped to ±127.
+
+## Output manager
+
+`OutputManager` sends the logical state to exactly one `HidTransport`.
+
+- **Based on state, not events.** It compares the current `InputState` with
+  what the host was last sent, and sends only what differs. This means it
+  never repeats a key-down, and if a send fails it retries on the next
+  `update()`.
+- **One report per `update()`, keyboard first.** A modifier reaches the host
+  before a click. Keyboard and mouse share one USB endpoint, which is busy for
+  one poll interval after each send.
+- **Scroll** steps add up until they can be sent. Each mouse report carries
+  them once.
+- **Every session starts with neutral reports**: at boot, after
+  `transportLost()`, and after `setTransport()`.
+- **`setTransport(new)`** follows the safe-switch order: send neutral reports
+  to the old transport if it still accepts them, clear all held state, then
+  start the new transport from neutral.
+- **`transportLost()`** (for example a USB unmount) clears all held state
+  straight away. Pedals that are still held physically are **not** pressed
+  again when the host returns; the user presses again. This avoids a key
+  going down on its own after a reconnect.
+
+## USB HID
+
+The Seeed core builds TinyUSB with `CFG_TUD_HID = 1`, which allows only one
+HID interface. Keyboard and mouse therefore share a single interface and are
+told apart by report ID:
+
+| Report ID | Collection | Layout |
+|---|---|---|
+| 1 | Keyboard | modifiers, reserved byte, 6 keys (TinyUSB `TUD_HID_REPORT_DESC_KEYBOARD`) |
+| 2 | Mouse | 5 buttons, X, Y, wheel, AC Pan (`TUD_HID_REPORT_DESC_MOUSE`) |
+| 3 | *reserved* | Vendor configuration channel (Milestone 7) |
+
+What follows from this:
+- There's no BIOS boot-protocol keyboard. That doesn't matter for v1, which
+  only targets desktop operating systems.
+- macOS lists the device once, with Keyboard, Mouse and Pointer usages. Windows
+  creates one HID device per top-level collection.
+
+Other settings:
+- The poll interval is 1 ms.
+- The USB product string is `FootPedal`. The VID:PID is still Seeed's default
+  0x2886:0x8044, and a dedicated PID is needed before release.
+- `begin()` runs first in `setup()`, and forces re-enumeration if the host had
+  already enumerated the device.
+- `ready()` means mounted, not suspended, and the endpoint is free. While the
+  host is asleep, reports wait (there's no remote wakeup yet).
+- `hostMounted()` is the signal that a host is present. USB power on its own
+  doesn't count.
+
+## Serial self-test (diagnostics builds)
+
+These one-byte commands arrive over USB serial and are handled one per loop
+pass:
+
+| Command | Effect |
+|---|---|
+| `a` / `b` / `c` | Press pedal 1 / 2 / 3 |
+| `A` / `B` / `C` | Release pedal 1 / 2 / 3 |
+| `?` | Print the status banner |
+
+Simulated presses go through the same mapping, output and USB path as real
+ones. When the serial connection drops (DTR falls), every simulated hold is
+released. `tools/usb_selftest.py` uses these commands.

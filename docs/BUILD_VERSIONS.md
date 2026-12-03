@@ -50,7 +50,12 @@ use any of them.
    in a folder without spaces, or build from a copy.
 2. **The sketch must `#include <Adafruit_TinyUSB.h>`.** Without it, the build
    fails to link with `undefined reference to 'Serial'`.
-3. Only the sketch root and `src/` are compiled, so module folders live under
+3. **Only one USB HID interface.** The core's TinyUSB config fixes
+   `CFG_TUD_HID 1`. Keyboard, mouse and (later) the config channel must share
+   it, using report IDs.
+4. A `.cpp` file under `src/` that calls Arduino functions such as `delay()`
+   must `#include <Arduino.h>` itself.
+5. Only the sketch root and `src/` are compiled, so module folders live under
    `firmware/FootPedal/src/`.
 
 ## Milestone 1 build result
@@ -63,3 +68,17 @@ No warnings in project files with `--warnings all`.
 With diagnostics: `46416 bytes (5%)` of flash and `7232 bytes (3%)` of RAM.
 With `-DFOOTPEDAL_DIAGNOSTICS=0`: `44432 bytes`. No warnings in project files.
 Host tests are built as C++11 to match the core, and pass under ASan and UBSan.
+
+## Milestone 3 build result
+
+With diagnostics: `50168 bytes` of flash. With `-DFOOTPEDAL_DIAGNOSTICS=0`:
+`47728 bytes`. No warnings in project files.
+
+macOS 26.0 sees the device as `FootPedal` (2886:8044) with usage pairs
+Keyboard (1/6), Mouse (1/2) and Pointer (1/1), using the built-in
+AppleUserHIDEventDriver. No app or driver is installed.
+
+`tools/usb_selftest.py` passed 9 of 9 checks. Shift went down and up 20 times
+as seen by macOS; latency from serial command to macOS had a median of about
+3 ms and a maximum of 9 ms. A 1.5 s hold sent one report. A serial disconnect
+while held released Shift within 4 ms.

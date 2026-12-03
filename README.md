@@ -12,7 +12,8 @@ You don't need the app to use the pedals.
 | 0 — Clean development setup | Done: builds and uploads |
 | 1 — Three physical inputs (debounced) | Done: verified on hardware with jumpers |
 | 2 — Action model and mapping engine | Done: unit-tested on the host; each pedal verified on hardware (Shift/Ctrl/Alt) |
-| 3+ | Not started |
+| 3 — USB keyboard and mouse | Keyboard verified end-to-end on macOS (self-test); mouse click/scroll still to verify with wired pedals; Windows/Linux untested |
+| 4+ | Not started |
 
 ## Repository layout
 
@@ -32,6 +33,23 @@ CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/
 "$CLI" compile --fqbn Seeeduino:nrf52:xiaonRF52840 firmware/FootPedal
 "$CLI" upload  --fqbn Seeeduino:nrf52:xiaonRF52840 -p /dev/cu.usbmodem1101 firmware/FootPedal
 ```
+
+Build options (add with `--build-property "compiler.cpp.extra_flags=-D..."`):
+
+| Flag | Default | Effect |
+|---|---|---|
+| `FOOTPEDAL_DIAGNOSTICS` | 1 | Serial diagnostics and the serial self-test. Set to 0 for production. |
+| `FOOTPEDAL_HW_TEST_CONFIG` | 0 | Bring-up mapping: 1=Shift, 2=left click, 3=scroll down. |
+
+USB self-test (macOS, diagnostics build, close any serial monitor first, don't
+type while it runs):
+
+```bash
+python3 tools/usb_selftest.py /dev/cu.usbmodem1101
+```
+
+It presses and releases pedal 1 (Shift) through the serial self-test commands
+and checks through macOS that the USB keyboard really changed Shift's state.
 
 Run the host unit tests:
 
