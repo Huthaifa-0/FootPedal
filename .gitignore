@@ -1,0 +1,26 @@
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Arduino build output
+build/
+firmware/**/build/
+
+# Host test binaries
+tests/**/bin/
+
+# Rust / Tauri
+target/
+app/src-tauri/target/
+app/src-tauri/gen/
+
+# Node
+node_modules/
+dist/
+
+# Never commit secrets, pairing keys, or personal device data
+*.key
+*.pem
+.env
