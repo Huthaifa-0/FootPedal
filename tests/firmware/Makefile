@@ -1,13 +1,23 @@
+# Host unit tests. Built as C++11 to match the device core (gnu++11).
 CXX ?= c++
-CXXFLAGS ?= -std=c++17 -Wall -Wextra -Werror -O1
+CXXFLAGS ?= -std=c++11 -Wall -Wextra -Werror -O1
+SRC := ../../firmware/FootPedal/src
+LIB_SRCS := $(SRC)/output/input_state.cpp $(SRC)/actions/mapping_engine.cpp \
+            $(SRC)/config/config_defaults.cpp $(SRC)/config/config_validation.cpp
+HDRS := $(shell find $(SRC) -name '*.h')
 
 .PHONY: test clean
-test: bin/test_debouncer
+test: bin/test_debouncer bin/test_mapping
 	./bin/test_debouncer
+	./bin/test_mapping
 
-bin/test_debouncer: test_debouncer.cpp ../../firmware/FootPedal/src/inputs/debouncer.h
+bin/test_debouncer: test_debouncer.cpp $(HDRS)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) -o $@ test_debouncer.cpp
+
+bin/test_mapping: test_mapping.cpp test_common.h $(LIB_SRCS) $(HDRS)
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) -o $@ test_mapping.cpp $(LIB_SRCS)
 
 clean:
 	rm -rf bin

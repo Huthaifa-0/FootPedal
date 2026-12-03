@@ -57,3 +57,9 @@ use any of them.
 
 `Sketch uses 42480 bytes (5%) of program storage. Global variables use 7172 bytes (3%).`
 No warnings in project files with `--warnings all`.
+
+## Milestone 2 build result
+
+With diagnostics: `46416 bytes (5%)` of flash and `7232 bytes (3%)` of RAM.
+With `-DFOOTPEDAL_DIAGNOSTICS=0`: `44432 bytes`. No warnings in project files.
+Host tests are built as C++11 to match the core, and pass under ASan and UBSan.
