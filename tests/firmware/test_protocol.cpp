@@ -405,6 +405,39 @@ static void serial_channel_end_to_end() {
   CHECK(decodeResponse(out.bytes, pos, a) && a.requestId == 9 && a.status == 0);
 }
 
+// --- Cross-channel staging lock ---------------------------------------------
+
+static void only_one_channel_can_stage_at_a_time() {
+  FakeSlots io;
+  ConfigStore store(io);
+  store.load();
+  FakeHooks hooks;
+  StagingLock lock;
+  ProtocolEngine usb(store, hooks, "rev", 256, 0, &lock);
+  ProtocolEngine ble(store, hooks, "rev", 56, 0, &lock);
+  uint8_t id = 1;
+  auto call = [&](ProtocolEngine& e, C c, uint16_t v, bool withArg, uint32_t now) {
+    Frame req{}; req.version = 1; req.requestId = id++; req.command = static_cast<uint8_t>(c);
+    if (withArg) { req.length = 2; req.payload[0] = static_cast<uint8_t>(v); req.payload[1] = static_cast<uint8_t>(v >> 8); }
+    Frame resp{}; e.handle(req, now, resp); return static_cast<S>(resp.status);
+  };
+  CHECK(call(usb, C::BeginConfig, 40, true, 0) == S::Ok);
+  CHECK(call(ble, C::BeginConfig, 40, true, 0) == S::Busy);
+  CHECK(call(usb, C::BeginConfig, 40, true, 0) == S::Ok);      // owner may restart its own session
+  CHECK(call(usb, C::AbortConfig, 0, false, 0) == S::Ok);
+  CHECK(call(ble, C::BeginConfig, 40, true, 0) == S::Ok);       // released by abort
+  CHECK(call(usb, C::BeginConfig, 40, true, 0) == S::Busy);
+  ble.channelClosed();                                           // released by disconnect
+  CHECK(call(usb, C::BeginConfig, 40, true, 10) == S::Ok);
+  usb.tick(10 + kStagingTimeoutMs);                              // released by timeout
+  CHECK(call(ble, C::BeginConfig, 40, true, 10 + kStagingTimeoutMs) == S::Ok);
+  // A reset from the other channel is allowed and does not disturb the lock owner's session.
+  Frame req{}; req.version = 1; req.requestId = id++; req.command = static_cast<uint8_t>(C::ResetConfig);
+  req.length = 5; memcpy(req.payload, "RESET", 5);
+  Frame resp{}; usb.handle(req, 20, resp);
+  CHECK(resp.status == 0 && ble.stagingState() == StagingState::Receiving);
+}
+
 int main() {
   RUN(crc16_known_vector);
   RUN(cobs_roundtrip_and_no_zero_bytes);
@@ -422,5 +455,6 @@ int main() {
   RUN(reset_and_clear_bonds_need_confirmation);
   RUN(retry_with_same_id_is_not_executed_twice);
   RUN(serial_channel_end_to_end);
+  RUN(only_one_channel_can_stage_at_a_time);
   FINISH("protocol");
 }

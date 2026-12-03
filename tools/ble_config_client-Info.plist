@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>org.footpedal.ble-config-client</string>
+  <key>CFBundleName</key>
+  <string>FootPedal BLE config test</string>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>Reads and changes the FootPedal's settings over Bluetooth for testing.</string>
+</dict>
+</plist>

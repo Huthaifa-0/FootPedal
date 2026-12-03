@@ -12,8 +12,16 @@ namespace footpedal {
 
 class BleHidTransport : public HidTransport {
  public:
-  // Call in setup() after the USB transport's begin().
-  void begin(const char* firmwareRevision);
+  // Setup order (all in setup(), after the USB transport's begin()):
+  //   beginStack()        Bluefruit + Device Information service
+  //   <other services>    e.g. the configuration service
+  //   beginHid()          HID service
+  //   startAdvertising()
+  // Keep the attribute table order stable between firmware versions: hosts
+  // cache it for bonded devices (see docs/CONFIGURATION_PROTOCOL.md, 1.2).
+  void beginStack(const char* firmwareRevision);
+  void beginHid();
+  void startAdvertising();
   // A host is connected and the link is encrypted (reports sent before
   // encryption would be dropped by the host).
   bool hostReady();

@@ -28,7 +28,9 @@ BLEConnection* currentConnection() {
 
 }  // namespace
 
-void BleHidTransport::begin(const char* firmwareRevision) {
+void BleHidTransport::beginStack(const char* firmwareRevision) {
+  // ATT MTU up to 247 so a configuration frame fits one notification.
+  Bluefruit.configPrphBandwidth(BANDWIDTH_MAX);
   Bluefruit.begin();
   Bluefruit.setTxPower(4);
   Bluefruit.setName("FootPedal");
@@ -39,8 +41,13 @@ void BleHidTransport::begin(const char* firmwareRevision) {
   bleDis.setModel("XIAO nRF52840");
   bleDis.setFirmwareRev(firmwareRevision);
   bleDis.begin();
-  bleHid.begin();  // also requests a 11.25-15 ms connection interval
+}
 
+void BleHidTransport::beginHid() {
+  bleHid.begin();  // also requests a 11.25-15 ms connection interval
+}
+
+void BleHidTransport::startAdvertising() {
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
   Bluefruit.Advertising.addTxPower();
   Bluefruit.Advertising.addAppearance(BLE_APPEARANCE_HID_KEYBOARD);

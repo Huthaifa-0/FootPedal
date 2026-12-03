@@ -128,3 +128,21 @@ With diagnostics: `136328 bytes` (16%) of flash and `15996 bytes` of RAM. With
 
 After `footpedal set 1 key:CTRL`, pedal 1 produced Ctrl as seen by macOS.
 `usb_selftest.py` (text mode) still passes 9 of 9.
+
+## Milestone 7 BLE configuration result
+
+With diagnostics: `137452 bytes` of flash and `17152 bytes` of RAM. No
+warnings.
+
+`tools/ble_config_selftest.py` passed 9 of 9 BLE checks and 4 of 4
+cross-channel checks on macOS 26.0. macOS reported a maximum write of 512
+bytes.
+
+Regression checks with this firmware, all still passing:
+- switching self-test: 19 of 19
+- USB self-test: 9 of 9
+- USB conformance: 19 of 19
+
+**Finding:** macOS cached the bonded device's GATT table. It refused access to
+the new characteristics (`CBErrorUUIDNotAllowed`) until the device was
+forgotten and paired again.

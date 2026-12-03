@@ -1,10 +1,10 @@
-// FootPedal firmware — Milestone 7: configuration protocol over USB serial.
+// FootPedal firmware — Milestone 7: configuration protocol over USB serial and BLE.
 // Pedals -> debounce -> mapping engine -> input state -> output manager ->
 // exactly one active transport (USB has priority, BLE fallback).
 // The mapping is loaded from flash at boot (two verified slots, defaults if
 // neither is valid). The optional configurator reads and changes it through
-// the configuration protocol on the USB serial port
-// (docs/CONFIGURATION_PROTOCOL.md).
+// the configuration protocol on the USB serial port or an encrypted BLE GATT
+// service (docs/CONFIGURATION_PROTOCOL.md).
 // Works with no app and no serial monitor; serial diagnostics are optional.
 
 // Use the TinyUSB bundled with the Seeed nRF52 core. Do not install a separate
@@ -24,6 +24,7 @@
 #include "src/storage/flash_slot_io.h"
 #include "src/protocol/config_protocol.h"
 #include "src/protocol/serial_channel.h"
+#include "src/transports/ble_config.h"
 
 // Set to 0 to compile out serial diagnostics for production builds.
 #ifndef FOOTPEDAL_DIAGNOSTICS
@@ -52,9 +53,15 @@ class DeviceProtocolHooks : public ProtocolHooks {
   bool clearBonds() override { bleTransport.clearBonds(); return true; }
 };
 static DeviceProtocolHooks protocolHooks;
+// One engine per channel; the lock lets only one of them stage an update.
+static StagingLock stagingLock;
+static constexpr uint16_t kCapabilities = 0x7;  // USB HID | BLE HID | BLE configuration
 static ProtocolEngine protocol(configStore, protocolHooks, FOOTPEDAL_FIRMWARE_REVISION,
-                               kMaxFramePayload, /*capabilities: USB HID | BLE HID*/ 0x3);
+                               kMaxFramePayload, kCapabilities, &stagingLock);
 static SerialConfigChannel serialConfig(protocol);
+static ProtocolEngine bleProtocol(configStore, protocolHooks, FOOTPEDAL_FIRMWARE_REVISION,
+                                  kBleConfigMaxPayload, kCapabilities, &stagingLock);
+static BleConfigService bleConfig(bleProtocol);
 
 class SerialSink : public ByteSink {
  public:
@@ -375,7 +382,13 @@ void setup() {
 
   Serial.begin(115200);  // configuration protocol (and diagnostics, if enabled)
 
-  bleTransport.begin(FOOTPEDAL_FIRMWARE_REVISION);
+  // Service order defines the GATT attribute table. Hosts cache it for bonded
+  // devices, so keep it stable (docs/CONFIGURATION_PROTOCOL.md, 1.2).
+  bleTransport.beginStack(FOOTPEDAL_FIRMWARE_REVISION);
+  bleConfig.begin();
+  bleTransport.beginHid();
+  bleConfig.addToScanResponse();
+  bleTransport.startAdvertising();
 
   // Load the stored mapping: newest valid slot, else defaults. A missing or
   // corrupt store never stops the device from working as a keyboard/mouse.
@@ -383,6 +396,7 @@ void setup() {
   const LoadResult loaded = storageMounted ? configStore.load() : LoadResult{defaultConfig(), false, kNoSlot, 0, {RecordStatus::Empty, RecordStatus::Empty}};
   mapping.setConfig(loaded.config);
   protocol.setBootSlotStatus(loaded.slotStatus[0], loaded.slotStatus[1]);
+  bleProtocol.setBootSlotStatus(loaded.slotStatus[0], loaded.slotStatus[1]);
 #if FOOTPEDAL_DIAGNOSTICS
   g_load = loaded;
   g_storageMounted = storageMounted;
@@ -406,6 +420,14 @@ void loop() {
   const bool usbHostMounted = usbTransport.hostMounted();
 #endif
   protocol.tick(millis());
+
+  // BLE configuration channel: a dropped link discards its staged update.
+  static bool bleWasConnected = false;
+  const bool bleConnected = bleTransport.connected();
+  if (bleWasConnected && !bleConnected) bleProtocol.channelClosed();
+  bleWasConnected = bleConnected;
+  bleConfig.service(millis());
+  bleProtocol.tick(millis());
 
   // Pick the single active transport. setTransport() performs the safe switch:
   // all-released reports on the old transport (if it can still take them),

@@ -62,10 +62,16 @@ class ProtocolHooks {
   virtual bool clearBonds() = 0;
 };
 
+// Shared by the engines of all channels (USB serial, BLE): only one channel
+// may stage an update at a time; BEGIN_CONFIG on another gets ERR_BUSY.
+struct StagingLock {
+  const void* owner = nullptr;
+};
+
 class ProtocolEngine {
  public:
   ProtocolEngine(ConfigStore& store, ProtocolHooks& hooks, const char* firmwareRevision,
-                 uint16_t maxPayload, uint16_t capabilities);
+                 uint16_t maxPayload, uint16_t capabilities, StagingLock* lock = nullptr);
 
   // Slot statuses found at boot, reported by GET_STATUS.
   void setBootSlotStatus(RecordStatus slot0, RecordStatus slot1);
@@ -91,6 +97,7 @@ class ProtocolEngine {
   const char* firmwareRevision_;
   uint16_t maxPayload_;
   uint16_t capabilities_;
+  StagingLock* lock_;
   RecordStatus bootSlot_[kSlotCount] = {RecordStatus::Empty, RecordStatus::Empty};
 
   StagingState staging_ = StagingState::Idle;

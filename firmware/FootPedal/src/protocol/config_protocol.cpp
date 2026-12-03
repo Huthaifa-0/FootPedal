@@ -19,10 +19,10 @@ bool payloadIs(const Frame& f, const char* word) {
 }  // namespace
 
 ProtocolEngine::ProtocolEngine(ConfigStore& store, ProtocolHooks& hooks, const char* firmwareRevision,
-                               uint16_t maxPayload, uint16_t capabilities)
+                               uint16_t maxPayload, uint16_t capabilities, StagingLock* lock)
     : store_(store), hooks_(hooks), firmwareRevision_(firmwareRevision),
       maxPayload_(maxPayload > kMaxFramePayload ? kMaxFramePayload : maxPayload),
-      capabilities_(capabilities) {}
+      capabilities_(capabilities), lock_(lock) {}
 
 void ProtocolEngine::setBootSlotStatus(RecordStatus slot0, RecordStatus slot1) {
   bootSlot_[0] = slot0;
@@ -36,6 +36,7 @@ void ProtocolEngine::badFrameResponse(Frame& resp) {
 }
 
 void ProtocolEngine::abortStaging() {
+  if (lock_ && lock_->owner == this) lock_->owner = nullptr;
   staging_ = StagingState::Idle;
   stagedReceived_ = 0;
   memset(staged_, 0, sizeof(staged_));
@@ -146,8 +147,10 @@ void ProtocolEngine::execute(const Frame& req, uint32_t nowMs, Frame& resp) {
     case ProtocolCommand::BeginConfig: {
       if (req.length != 2) { status = ProtocolStatus::BadLength; break; }
       if (get16(req.payload) != kRecordSize) { status = ProtocolStatus::Unsupported; break; }
+      if (lock_ && lock_->owner && lock_->owner != this) { status = ProtocolStatus::Busy; break; }
       abortStaging();
       staging_ = StagingState::Receiving;
+      if (lock_) lock_->owner = this;
       lastStagingMs_ = nowMs;
       break;
     }

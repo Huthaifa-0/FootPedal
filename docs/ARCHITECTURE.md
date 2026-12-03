@@ -46,6 +46,7 @@ stay thin.
 | Protocol framing (COBS, CRC-16) | `src/protocol/frame.{h,cpp}` | Yes |
 | Configuration protocol engine | `src/protocol/config_protocol.{h,cpp}` | Yes |
 | Serial protocol channel | `src/protocol/serial_channel.{h,cpp}` | Yes |
+| BLE configuration service | `src/transports/ble_config.{h,cpp}` | No (Bluefruit) |
 
 ## Action model (v1)
 
@@ -270,6 +271,13 @@ replays the last response for a repeated request ID.
   at most 128 bytes per loop pass, so pedal handling never waits long.
 - **Disconnects.** A closed serial connection (DTR drops) discards any staged
   update.
+- **BLE channel.** `BleConfigService` is an encrypted GATT service with
+  request and response characteristics. It has its own `ProtocolEngine` (56-byte
+  payloads). Both engines share a `StagingLock`, so only one channel can stage
+  an update at a time; the other gets `ERR_BUSY`.
+- **BLE setup order.** `beginStack()` (Bluefruit with MTU up to 247, and
+  Device Information), then the config service, then `beginHid()`, then
+  `startAdvertising()`. The config UUID goes in the scan response.
 - **Why serial, not vendor HID.** The USB transport is the CDC serial port
   rather than a vendor HID collection. On macOS, opening the shared HID
   interface, which contains the keyboard, would require the Input Monitoring

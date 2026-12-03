@@ -16,7 +16,7 @@ You don't need the app to use the pedals.
 | 4 — BLE HID compatibility spike | Done: Bluefruit52Lib 0.21.0 adopted; BLE keyboard, bonding, reconnect and USB coexistence verified on macOS ([docs/BLE_SPIKE.md](docs/BLE_SPIKE.md)) |
 | 5 — Automatic USB/BLE switching | Done: USB priority, BLE fallback and safe switching verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
 | 6 — On-device configuration storage | Done: two verified slots in internal flash; persistence and corruption recovery verified on hardware (18/18 self-test) |
-| 7 — Configuration protocol | USB serial transport done: spec, firmware engine, Rust CLI; 19/19 conformance checks on hardware. BLE GATT transport still to do |
+| 7 — Configuration protocol | Done over USB serial (Rust CLI, 19/19 conformance) and BLE GATT (9/9 BLE + 4/4 cross-channel checks on macOS) |
 | 8+ | Not started |
 
 ## Repository layout
@@ -56,6 +56,21 @@ tools/footpedal-cli/target/debug/footpedal set 2 key:CTRL+C
 Other commands: `ports`, `info`, `status`, `enable`/`disable <pedal>`,
 `reset --yes`, `clear-bonds --yes`, `conformance`. The protocol is described in
 [docs/CONFIGURATION_PROTOCOL.md](docs/CONFIGURATION_PROTOCOL.md).
+
+BLE configuration self-test (macOS; run from a normal terminal, board paired
+and on USB; the first run asks for Bluetooth permission):
+
+```bash
+tools/build_ble_client.sh build/blecfg
+```
+
+```bash
+python3 tools/ble_config_selftest.py build/blecfg /dev/cu.usbmodem1101
+```
+
+After a firmware update that changes the Bluetooth services, forget
+"FootPedal" in Bluetooth settings and pair it again (macOS caches the old
+service table).
 
 Build options (add with `--build-property "compiler.cpp.extra_flags=-D..."`):
 

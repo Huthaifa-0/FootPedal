@@ -3,8 +3,7 @@
 The protocol the optional configurator uses to read and change the mappings
 stored on the device. The device works fully without it.
 
-Status: **USB serial transport implemented** (Milestone 7). The BLE GATT
-transport carries the same frames and comes next.
+Status: implemented over **USB serial** and **BLE GATT** (Milestone 7).
 
 ## 1. Transports
 
@@ -35,13 +34,46 @@ In protocol mode the device sends nothing except response frames.
    diagnostics banner.
 4. Send requests.
 
-### 1.2 BLE (planned)
+### 1.2 BLE GATT
 
-This will be a custom GATT service with a request characteristic (write) and a
-response characteristic (notify). Both will require an encrypted, bonded link.
-Each write or notification carries one frame without COBS framing, so the
-negotiated ATT MTU limits the frame size. The device reports its maximum
-payload in `GET_DEVICE_INFO`, and the host chunks to fit.
+| Item | Value |
+|---|---|
+| Service | `29500001-f640-4b49-a5af-94a62380ec9d`, listed in the scan response |
+| Request characteristic | `29500002-…`: write with response, **encrypted link required** |
+| Response characteristic | `29500003-…`: notify, **encrypted link required** |
+| Framing | one frame per write or notification, no COBS |
+| Max payload | 56 bytes (`GET_DEVICE_INFO` reports it), so a frame is at most 64 bytes |
+| ATT MTU | the device offers 247 and needs at least 67; macOS negotiated a 512-byte write length |
+
+**Security:** both characteristics need an encrypted link, which means a
+bonded host. A device that isn't paired can't read or change anything.
+
+**Mailbox:** the device handles one request at a time. A request that arrives
+before the previous response has gone out is dropped, and the host's resend
+after its timeout recovers it. The retry cache makes the resend safe.
+
+**One update at a time:** if a response wouldn't fit the link's MTU, the
+device sends a short `ERR_UNSUPPORTED` frame instead. USB and BLE each have
+their own engine, but only one of them can hold a staging session: a
+`BEGIN_CONFIG` on the other gets `ERR_BUSY`. If the BLE link drops, any update
+staged over it is discarded.
+
+**Hosts cache the GATT table.** macOS caches a bonded device's services. After
+a firmware update that adds or moves services, macOS kept the old table: it
+listed the new service, but refused access to its characteristics with
+`CBErrorUUIDNotAllowed` ("The specified UUID is not allowed for this
+operation"). Forgetting the device in Bluetooth settings and pairing again
+fixes this. Until the firmware sends a GATT *Service Changed* indication, which
+is still to do, release notes must tell users to re-pair after a firmware
+update that changes services. The attribute order should also stay stable.
+
+**macOS test client:** macOS kills a program that uses Bluetooth unless the
+process responsible for it declares `NSBluetoothAlwaysUsageDescription`. A
+tool started from a terminal is attributed to that terminal, or to the tool
+that launched it. `tools/ble_config_client.swift` therefore embeds its own
+Info.plist, and `tools/ble_config_selftest.py` starts it as a separate
+`launchctl submit` job. In this environment `open` never launched an app
+bundle at all. The configurator app will declare the usage in its own bundle.
 
 ## 2. Framing (serial)
 
@@ -180,7 +212,7 @@ touches the other's data.
 | 3 | `ERR_BAD_VERSION` | Unsupported protocol version |
 | 4 | `ERR_INVALID_CONFIG` | Staged configuration failed validation |
 | 5 | `ERR_STORAGE` | Flash write or verify failed (the old configuration is kept) |
-| 6 | `ERR_BUSY` | Another channel owns the staging session (reserved for BLE) |
+| 6 | `ERR_BUSY` | The other channel (USB or BLE) holds the staging session |
 | 7 | `ERR_NOT_CONNECTED` | Reserved |
 | 8 | `ERR_UNSUPPORTED` | Recognised but unsupported here (for example, an unknown `total`) |
 | 9 | `ERR_BAD_STATE` | Command not allowed in the current staging state |
