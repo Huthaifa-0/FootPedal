@@ -40,6 +40,22 @@ static void printPedalEvents(const PedalTransitions& t) {
   }
 }
 
+static ConfigError g_configStatus = ConfigError::Ok;
+
+// Printed whenever a serial monitor connects (not only at boot), so an open
+// monitor always confirms the link works and shows the live pin readings.
+static void printBanner() {
+  Serial.println(F("FootPedal (M2: mapping engine, no HID output yet)"));
+  Serial.print(F("Config: "));
+  Serial.println(configErrorName(g_configStatus));
+  Serial.print(F("Pins now (1=open, 0=to GND): D0="));
+  Serial.print(digitalRead(D0));
+  Serial.print(F(" D1="));
+  Serial.print(digitalRead(D1));
+  Serial.print(F(" D2="));
+  Serial.println(digitalRead(D2));
+}
+
 static void printOutputState(bool keyboardChanged, bool mouseChanged,
                              bool scrolled, int8_t v, int8_t h) {
   if (keyboardChanged) {
@@ -69,19 +85,14 @@ static void printOutputState(bool keyboardChanged, bool mouseChanged,
 void setup() {
 #if FOOTPEDAL_DIAGNOSTICS
   Serial.begin(115200);
-  // Brief, bounded wait for a serial monitor: the device must work without one.
-  const uint32_t start = millis();
-  while (!Serial && millis() - start < 1500) {
-  }
-  Serial.println(F("FootPedal (M2: mapping engine, no HID output yet)"));
+  // No waiting for a monitor: the banner is printed whenever one connects.
 #endif
 
   // Milestone 6 will load the stored config here; for now use the defaults.
   const DeviceConfig config = defaultConfig();
   const ValidationResult v = validateConfig(config);
 #if FOOTPEDAL_DIAGNOSTICS
-  Serial.print(F("Config: "));
-  Serial.println(configErrorName(v.error));
+  g_configStatus = v.error;
 #endif
   (void)v;  // Defaults are covered by unit tests; storage will fall back on error.
   mapping.setConfig(config);
@@ -90,6 +101,13 @@ void setup() {
 }
 
 void loop() {
+#if FOOTPEDAL_DIAGNOSTICS
+  static bool monitorWasConnected = false;
+  const bool monitorConnected = static_cast<bool>(Serial);  // host asserted DTR
+  if (monitorConnected && !monitorWasConnected) printBanner();
+  monitorWasConnected = monitorConnected;
+#endif
+
   const PedalTransitions t = pedals.poll(millis());
   mapping.apply(t);
 

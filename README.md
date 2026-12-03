@@ -11,7 +11,7 @@ You don't need the app to use the pedals.
 |---|---|
 | 0 — Clean development setup | Done: builds and uploads |
 | 1 — Three physical inputs (debounced) | Done: verified on hardware with jumpers |
-| 2 — Action model and mapping engine | Done: unit-tested on the host; serial diagnostics show mapped output |
+| 2 — Action model and mapping engine | Done: unit-tested on the host; each pedal verified on hardware (Shift/Ctrl/Alt) |
 | 3+ | Not started |
 
 ## Repository layout

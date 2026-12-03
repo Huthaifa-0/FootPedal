@@ -22,8 +22,27 @@ XIAO D1 ----[ normally-open switch ]---- GND
 XIAO D2 ----[ normally-open switch ]---- GND
 ```
 
+### Pad locations
+
+Hold the board with the USB-C port at the top and the components facing you:
+
+```text
+            [USB-C]
+   D0  o               o  5V    <- never touch an input pin to this
+   D1  o               o  GND   <- second from the top, right side
+   D2  o               o  3V3   <- never touch an input pin to this
+   D3  o               o  D10
+   D4  o               o  D9
+   D5  o               o  D8
+   D6  o               o  D7
+```
+
 Before the switches are wired, you can test by briefly connecting D0, D1 or D2
-to GND with a jumper wire. Never connect an input pin to 3.3 V or 5 V.
+to GND with a jumper wire. Never connect an input pin to 3.3 V or 5 V. The 5V
+pad sits right next to GND, so a slipping wire can easily touch it.
+
+Holding wires against the bare pads by hand gives unreliable contact. Solder
+header pins or short wires to D0, D1, D2 and GND before testing seriously.
 
 ## Battery
 
