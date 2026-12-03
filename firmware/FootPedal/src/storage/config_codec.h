@@ -43,6 +43,12 @@ void encodeConfigRecord(const DeviceConfig& config, uint32_t sequence, uint8_t* 
 RecordStatus decodeConfigRecord(const uint8_t* data, uint32_t len,
                                 DeviceConfig& config, uint32_t& sequence);
 
+// Structural checks only (length, magic, versions, CRC, field encoding). On Ok
+// the config is filled but NOT validated, so callers can report exactly which
+// rule fails (the configuration protocol's VALIDATE_CONFIG does this).
+RecordStatus decodeConfigRecordUnvalidated(const uint8_t* data, uint32_t len,
+                                           DeviceConfig& config, uint32_t& sequence);
+
 // True when sequence `a` is newer than `b` (handles 32-bit wraparound).
 inline bool sequenceNewer(uint32_t a, uint32_t b) {
   return static_cast<int32_t>(a - b) > 0;

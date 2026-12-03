@@ -1,0 +1,15 @@
+[package]
+name = "footpedal-cli"
+version = "0.1.0"
+edition = "2021"
+description = "Command-line client for the FootPedal configuration protocol (USB serial)"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "footpedal"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serialport = { version = "4.10", default-features = false }

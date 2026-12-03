@@ -16,7 +16,8 @@ You don't need the app to use the pedals.
 | 4 — BLE HID compatibility spike | Done: Bluefruit52Lib 0.21.0 adopted; BLE keyboard, bonding, reconnect and USB coexistence verified on macOS ([docs/BLE_SPIKE.md](docs/BLE_SPIKE.md)) |
 | 5 — Automatic USB/BLE switching | Done: USB priority, BLE fallback and safe switching verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
 | 6 — On-device configuration storage | Done: two verified slots in internal flash; persistence and corruption recovery verified on hardware (18/18 self-test) |
-| 7+ | Not started |
+| 7 — Configuration protocol | USB serial transport done: spec, firmware engine, Rust CLI; 19/19 conformance checks on hardware. BLE GATT transport still to do |
+| 8+ | Not started |
 
 ## Repository layout
 
@@ -37,11 +38,30 @@ CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/
 "$CLI" upload  --fqbn Seeeduino:nrf52:xiaonRF52840 -p /dev/cu.usbmodem1101 firmware/FootPedal
 ```
 
+Configure the pedals from the command line (Rust; builds offline from the local
+cargo cache):
+
+```bash
+cargo build --manifest-path tools/footpedal-cli/Cargo.toml
+```
+
+```bash
+tools/footpedal-cli/target/debug/footpedal show
+```
+
+```bash
+tools/footpedal-cli/target/debug/footpedal set 2 key:CTRL+C
+```
+
+Other commands: `ports`, `info`, `status`, `enable`/`disable <pedal>`,
+`reset --yes`, `clear-bonds --yes`, `conformance`. The protocol is described in
+[docs/CONFIGURATION_PROTOCOL.md](docs/CONFIGURATION_PROTOCOL.md).
+
 Build options (add with `--build-property "compiler.cpp.extra_flags=-D..."`):
 
 | Flag | Default | Effect |
 |---|---|---|
-| `FOOTPEDAL_DIAGNOSTICS` | 1 | Serial diagnostics and the serial self-test. Set to 0 for production. |
+| `FOOTPEDAL_DIAGNOSTICS` | 1 | Serial text diagnostics and self-test commands (until a configurator sends `0x00`). Set to 0 for production: the serial port then only speaks the configuration protocol. |
 
 USB self-test (macOS, diagnostics build, close any serial monitor first, don't
 type while it runs):

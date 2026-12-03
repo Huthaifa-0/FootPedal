@@ -1,0 +1,204 @@
+# FootPedal configuration protocol, version 1
+
+The protocol the optional configurator uses to read and change the mappings
+stored on the device. The device works fully without it.
+
+Status: **USB serial transport implemented** (Milestone 7). The BLE GATT
+transport carries the same frames and comes next.
+
+## 1. Transports
+
+### 1.1 USB: the CDC serial port (decision)
+
+The guide planned a vendor-defined HID interface. The Seeed core allows only
+**one** HID interface (`CFG_TUD_HID = 1`), so a vendor collection would have to
+share the device with the keyboard. On macOS, opening any HID device that
+contains a keyboard requires the **Input Monitoring** permission. That would
+mean a system prompt and a trip to System Settings for every configurator user.
+The USB CDC serial port needs no permission on macOS, and no driver on Windows
+10 or 11. On Linux the user needs to be in the `dialout` group or have a udev
+rule. So the protocol runs over the serial port that is already present.
+
+**Serial modes:**
+
+| Build | At connect | Protocol mode |
+|---|---|---|
+| Production (`FOOTPEDAL_DIAGNOSTICS=0`) | protocol mode | always |
+| Diagnostics (`FOOTPEDAL_DIAGNOSTICS=1`) | text mode: banner, logs, one-byte self-test commands | entered when the host sends a `0x00` byte; left when the serial connection closes (DTR drops) |
+
+In protocol mode the device sends nothing except response frames.
+
+**Host connection sequence:**
+1. Open the port. Assert DTR. The baud rate is ignored over USB.
+2. Send a single `0x00` byte.
+3. Wait about 100 ms, then discard any input received so far, such as a
+   diagnostics banner.
+4. Send requests.
+
+### 1.2 BLE (planned)
+
+This will be a custom GATT service with a request characteristic (write) and a
+response characteristic (notify). Both will require an encrypted, bonded link.
+Each write or notification carries one frame without COBS framing, so the
+negotiated ATT MTU limits the frame size. The device reports its maximum
+payload in `GET_DEVICE_INFO`, and the host chunks to fit.
+
+## 2. Framing (serial)
+
+Each frame is **COBS**-encoded (Consistent Overhead Byte Stuffing) and ends
+with a single `0x00` byte. A receiver collects bytes up to `0x00`, decodes
+them, and then checks the frame. If an encoded frame grows past 300 bytes,
+the receiver discards bytes until the next `0x00`.
+
+## 3. Frame layout (after COBS decoding)
+
+All multi-byte fields are little-endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | `version`: protocol version, currently 1 |
+| 1 | 1 | `request_id`: chosen by the host, echoed in the response |
+| 2 | 1 | `command` (see §4), echoed in the response |
+| 3 | 1 | `status`: 0 in requests, a status code (§5) in responses |
+| 4 | 2 | `length`: payload length, 0 to 256 |
+| 6 | `length` | payload |
+| 6+`length` | 2 | CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) over bytes `0 … 5+length` |
+
+A frame is rejected unless its size equals `8 + length`, `length` ≤ 256, and
+the CRC matches. A rejected frame gets the reply `ERR_BAD_FRAME`, with
+`request_id` 0 and `command` 0.
+
+**Request IDs and retries:** the device remembers the last request it
+processed. If the next request has the same `request_id` and `command`, the
+device replays the stored response without running the command again. That
+makes a retry after a lost response safe, even for `COMMIT_CONFIG`. A host
+should use a new `request_id` for each new request, counting up and wrapping.
+
+**Timeouts:** a host should wait 1 s for a response, then resend the same
+frame. After 3 attempts it should report the device as not responding.
+`COMMIT_CONFIG` and `RESET_CONFIG` write to flash and may take up to about
+100 ms.
+
+## 4. Commands
+
+| Code | Command | Request payload | Response payload (on `OK`) |
+|---|---|---|---|
+| 0x01 | `GET_DEVICE_INFO` | none | see §4.1 |
+| 0x02 | `GET_STATUS` | none | see §4.2 |
+| 0x03 | `GET_CONFIG` | `offset` u16 | `total` u16, `offset` u16, record bytes |
+| 0x10 | `BEGIN_CONFIG` | `total` u16 (must be 40) | none |
+| 0x11 | `WRITE_CONFIG` | `offset` u16, data bytes | `received` u16 |
+| 0x12 | `VALIDATE_CONFIG` | none | none (errors: §4.3) |
+| 0x13 | `COMMIT_CONFIG` | none | `save_status` u8, `slot` u8, `sequence` u32 |
+| 0x14 | `ABORT_CONFIG` | none | none |
+| 0x20 | `RESET_CONFIG` | ASCII `RESET` (confirmation) | same as `COMMIT_CONFIG` |
+| 0x21 | `CLEAR_BONDS` | ASCII `CLEAR` (confirmation) | none |
+
+The configuration bytes use the **storage record format 1** (40 bytes) from
+`docs/ARCHITECTURE.md` (magic, versions, length, sequence, CRC-32, and three
+8-byte pedal entries). The host builds the whole record, including its CRC-32.
+The device ignores the record's sequence field on write and assigns its own.
+`GET_CONFIG` returns the active record. Its sequence is 0 when the defaults
+are in use and nothing is stored.
+
+### 4.1 `GET_DEVICE_INFO` response (26 bytes)
+
+| Size | Field |
+|---|---|
+| 1 | protocol version (1) |
+| 16 | firmware revision, ASCII, padded with zeros |
+| 1 | pedal count (3) |
+| 1 | config record format (1) |
+| 1 | config schema version (1) |
+| 2 | maximum payload per frame on this transport |
+| 2 | capability bits: 0 = USB HID, 1 = BLE HID, 2 = BLE configuration, 3 = battery reporting |
+| 2 | reserved (0) |
+
+### 4.2 `GET_STATUS` response (20 bytes)
+
+| Size | Field |
+|---|---|
+| 1 | active output transport: 0 = none, 1 = USB, 2 = BLE |
+| 1 | USB host mounted (0 or 1) |
+| 1 | BLE connected |
+| 1 | BLE encrypted ("secured") |
+| 1 | BLE bonded |
+| 1 | config loaded from flash (0 means the defaults are in use) |
+| 1 | active storage slot (0xFF = none) |
+| 4 | active sequence number |
+| 1 | slot 0 status at boot (storage `RecordStatus`) |
+| 1 | slot 1 status at boot |
+| 1 | staging state: 0 = idle, 1 = receiving, 2 = validated |
+| 1 | pedals pressed right now (bit 0 = pedal 1) |
+| 1 | battery percent (0xFF = unknown) |
+| 4 | uptime in ms |
+
+### 4.3 Update flow
+
+```text
+BEGIN_CONFIG(total=40)
+WRITE_CONFIG(offset=0, …)   repeated; offsets must be consecutive
+VALIDATE_CONFIG             -> OK, or ERR_INVALID_CONFIG with detail
+COMMIT_CONFIG               -> saved to flash and applied straight away
+```
+
+- `WRITE_CONFIG` must continue exactly where the previous write ended, and
+  must not go past `total`. Otherwise the device returns `ERR_BAD_OFFSET`. The
+  staged bytes are kept, so the host can resend the right chunk.
+- Writing after a successful `VALIDATE_CONFIG` returns the session to
+  "receiving", so the data must be validated again.
+- `VALIDATE_CONFIG` before all bytes have arrived returns `ERR_BAD_STATE`. If
+  validation fails, it returns `ERR_INVALID_CONFIG` with a 3-byte payload:
+  `record_status` u8 (storage `RecordStatus`, e.g. 5 = BAD_CRC),
+  `config_error` u8 (`ConfigError`), and `pedal_index` u8.
+- `COMMIT_CONFIG` works only after a successful `VALIDATE_CONFIG` with no
+  writes since. Otherwise it returns `ERR_BAD_STATE`. It saves through the
+  verified two-slot store and then applies the mapping. A storage failure
+  returns `ERR_STORAGE` with `save_status`, and the previous configuration
+  stays active and stored. Saving a configuration identical to the active one
+  reports `save_status` = 1 (UNCHANGED) and writes nothing.
+- `ABORT_CONFIG` discards the staged data at any point. It always returns OK.
+- A staging session left idle for **30 s** is discarded automatically. So is
+  one left open when the serial connection closes.
+- At no point can a validation failure, abort, timeout or disconnect change
+  the active configuration.
+
+`RESET_CONFIG` and `CLEAR_BONDS` need their confirmation word as the exact
+payload. Anything else returns `ERR_NOT_CONFIRMED`. The configurator must ask
+the user to confirm before sending either one. `RESET_CONFIG` also discards
+any staging session. `CLEAR_BONDS` removes the stored BLE bonds; a host that
+is connected stays connected until it disconnects. Neither command ever
+touches the other's data.
+
+## 5. Status codes
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `OK` | Success |
+| 1 | `ERR_UNKNOWN_COMMAND` | Command code not recognised |
+| 2 | `ERR_BAD_LENGTH` | Payload length wrong for this command |
+| 3 | `ERR_BAD_VERSION` | Unsupported protocol version |
+| 4 | `ERR_INVALID_CONFIG` | Staged configuration failed validation |
+| 5 | `ERR_STORAGE` | Flash write or verify failed (the old configuration is kept) |
+| 6 | `ERR_BUSY` | Another channel owns the staging session (reserved for BLE) |
+| 7 | `ERR_NOT_CONNECTED` | Reserved |
+| 8 | `ERR_UNSUPPORTED` | Recognised but unsupported here (for example, an unknown `total`) |
+| 9 | `ERR_BAD_STATE` | Command not allowed in the current staging state |
+| 10 | `ERR_BAD_OFFSET` | Write offset not consecutive, or past `total` |
+| 11 | `ERR_NOT_CONFIRMED` | Confirmation word missing or wrong |
+| 12 | `ERR_BAD_FRAME` | COBS, length or CRC error in the request frame |
+
+A configurator should explain these to users in plain language, not show the
+numbers.
+
+## 6. Example
+
+The host reads the device info using `request_id` 7. Before COBS encoding:
+
+```text
+request : 01 07 01 00 00 00 <crc16 lo> <crc16 hi>
+response: 01 07 01 00 1A 00 <26 payload bytes> <crc16 lo> <crc16 hi>
+```
+
+The reference implementations are `firmware/FootPedal/src/protocol/` (device)
+and `tools/footpedal-cli/` (host).

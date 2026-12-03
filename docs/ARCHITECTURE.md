@@ -43,6 +43,9 @@ stay thin.
 | Config record codec | `src/storage/config_codec.{h,cpp}` | Yes |
 | Two-slot config store | `src/storage/config_store.{h,cpp}` | Yes |
 | Flash slot I/O | `src/storage/flash_slot_io.{h,cpp}` | No (InternalFS) |
+| Protocol framing (COBS, CRC-16) | `src/protocol/frame.{h,cpp}` | Yes |
+| Configuration protocol engine | `src/protocol/config_protocol.{h,cpp}` | Yes |
+| Serial protocol channel | `src/protocol/serial_channel.{h,cpp}` | Yes |
 
 ## Action model (v1)
 
@@ -135,8 +138,13 @@ Other settings:
 
 ## Serial self-test (diagnostics builds)
 
-These one-byte commands arrive over USB serial and are handled one per loop
-pass:
+The serial port begins in text mode. A `0x00` byte switches it to binary
+configuration-protocol mode until the connection closes. All diagnostics output
+goes through `diag()`, which prints nothing in protocol mode, so text never
+gets mixed into frames. Production builds are always in protocol mode.
+
+In text mode, these one-byte commands arrive over USB serial and are handled
+one per loop pass:
 
 | Command | Effect |
 |---|---|
@@ -242,3 +250,27 @@ verified path. BLE bonds are separate and aren't touched. For now the only way
 to trigger a reset is the diagnostics command `D`. The configuration protocol
 (Milestone 7) adds `RESET_CONFIG`. There's no physical reset sequence, so a
 pedal press can never erase the configuration.
+
+## Configuration protocol
+
+The full spec is in docs/CONFIGURATION_PROTOCOL.md.
+
+`ProtocolEngine` does the work, independent of any transport. It handles
+device info and status, chunked reads of the active record, staged
+BEGIN/WRITE/VALIDATE/COMMIT updates, ABORT, a 30 s staging timeout, RESET and
+CLEAR_BONDS (each needing its confirmation word), and a retry cache that
+replays the last response for a repeated request ID.
+
+- **Saving and applying.** Commits go through the same verified two-slot
+  `ConfigStore` save. The engine reaches the rest of the device through
+  `ProtocolHooks`: it applies a new mapping and clears bonds through them, and
+  reads live status the same way.
+- **The serial channel.** `SerialConfigChannel` turns the byte stream into
+  0x00-delimited COBS frames and writes back the responses. The sketch gives it
+  at most 128 bytes per loop pass, so pedal handling never waits long.
+- **Disconnects.** A closed serial connection (DTR drops) discards any staged
+  update.
+- **Why serial, not vendor HID.** The USB transport is the CDC serial port
+  rather than a vendor HID collection. On macOS, opening the shared HID
+  interface, which contains the keyboard, would require the Input Monitoring
+  permission. The protocol doc gives the full reasoning.

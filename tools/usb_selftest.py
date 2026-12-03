@@ -97,11 +97,11 @@ def main():
         port.pump(0.8)  # banner printed on connect
         port.send(b"?")
         port.pump(0.5)
-        banner = [l for l in port.lines() if l.startswith(("FootPedal", "Mapping", "Config", "USB host", "Self-test"))]
+        banner = [l for l in port.lines() if l.startswith(("FootPedal", "Pedal 1:", "Storage", "USB host", "Self-test"))]
         for l in banner:
             print("  board:", l)
         check("board reports USB host mounted", any(l == "USB host: mounted" for l in banner))
-        check("pedal 1 is mapped to Shift", any("1=Shift" in l for l in banner))
+        check("pedal 1 is mapped to Shift", any(l.startswith("Pedal 1:") and "key=0xE1" in l for l in banner))
         port.buf = b""
 
         # 1. Press/release cycles, timed as seen by macOS.

@@ -67,8 +67,8 @@ void encodeConfigRecord(const DeviceConfig& config, uint32_t sequence, uint8_t* 
   put32(out + 12, recordCrc(out));
 }
 
-RecordStatus decodeConfigRecord(const uint8_t* data, uint32_t len,
-                                DeviceConfig& config, uint32_t& sequence) {
+RecordStatus decodeConfigRecordUnvalidated(const uint8_t* data, uint32_t len,
+                                           DeviceConfig& config, uint32_t& sequence) {
   if (len == 0) return RecordStatus::Empty;
   if (len != kRecordSize) return RecordStatus::BadLength;
   for (int i = 0; i < 4; ++i)
@@ -87,9 +87,20 @@ RecordStatus decodeConfigRecord(const uint8_t* data, uint32_t len,
     c.pedals[i].action = Action{static_cast<ActionType>(p[1]), p[2], p[3], p[4],
                                 static_cast<int8_t>(p[5]), static_cast<int8_t>(p[6])};
   }
-  if (!validateConfig(c).ok()) return RecordStatus::InvalidConfig;
   config = c;
   sequence = get32(data + 8);
+  return RecordStatus::Ok;
+}
+
+RecordStatus decodeConfigRecord(const uint8_t* data, uint32_t len,
+                                DeviceConfig& config, uint32_t& sequence) {
+  DeviceConfig c;
+  uint32_t seq = 0;
+  const RecordStatus st = decodeConfigRecordUnvalidated(data, len, c, seq);
+  if (st != RecordStatus::Ok) return st;
+  if (!validateConfig(c).ok()) return RecordStatus::InvalidConfig;
+  config = c;
+  sequence = seq;
   return RecordStatus::Ok;
 }
 

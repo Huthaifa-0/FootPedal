@@ -12,6 +12,7 @@ them pinned, and update this file when anything changes.
 | arduino-cli (bundled with the IDE) | 1.6.0 |
 | Git | 2.50.1 |
 | Host C++ compiler (unit tests) | Apple clang (system `c++`) |
+| Rust (tools/footpedal-cli) | rustc / cargo 1.100.0; crates `serialport` 4.10.1, `anyhow` 1.0 (builds `--offline`) |
 
 ## Board support
 
@@ -110,3 +111,20 @@ With diagnostics: `131720 bytes` (16%) of flash and `14304 bytes` of RAM. With
 - With the newest slot corrupted, the board loads the older slot.
 - With both slots corrupted, it uses the defaults.
 - A new save recovers it.
+
+## Milestone 7 build result
+
+With diagnostics: `136328 bytes` (16%) of flash and `15996 bytes` of RAM. With
+`-DFOOTPEDAL_DIAGNOSTICS=0`: `130328 bytes`. No warnings in project files.
+
+`footpedal conformance` passed 19 of 19 checks over USB serial on macOS 26.0:
+- Every error path behaved as specified.
+- Rejected updates left the settings unchanged.
+- Closing the connection mid-upload discarded the staged data.
+- A chunked update committed, was read back, and the sequence number advanced.
+- An identical config reported UNCHANGED.
+- A resent COMMIT saved only once.
+- The original settings were restored at the end.
+
+After `footpedal set 1 key:CTRL`, pedal 1 produced Ctrl as seen by macOS.
+`usb_selftest.py` (text mode) still passes 9 of 9.

@@ -1,8 +1,10 @@
-// FootPedal firmware — Milestone 6: mappings stored on the device.
+// FootPedal firmware — Milestone 7: configuration protocol over USB serial.
 // Pedals -> debounce -> mapping engine -> input state -> output manager ->
 // exactly one active transport (USB has priority, BLE fallback).
 // The mapping is loaded from flash at boot (two verified slots, defaults if
-// neither is valid).
+// neither is valid). The optional configurator reads and changes it through
+// the configuration protocol on the USB serial port
+// (docs/CONFIGURATION_PROTOCOL.md).
 // Works with no app and no serial monitor; serial diagnostics are optional.
 
 // Use the TinyUSB bundled with the Seeed nRF52 core. Do not install a separate
@@ -20,13 +22,15 @@
 #include "src/transports/connection_manager.h"
 #include "src/storage/config_store.h"
 #include "src/storage/flash_slot_io.h"
+#include "src/protocol/config_protocol.h"
+#include "src/protocol/serial_channel.h"
 
 // Set to 0 to compile out serial diagnostics for production builds.
 #ifndef FOOTPEDAL_DIAGNOSTICS
 #define FOOTPEDAL_DIAGNOSTICS 1
 #endif
 
-#define FOOTPEDAL_FIRMWARE_REVISION "m6-dev"
+#define FOOTPEDAL_FIRMWARE_REVISION "m7-dev"
 
 using namespace footpedal;
 
@@ -40,15 +44,45 @@ static ConnectionManager connection;
 static FlashSlotIO slotIO;
 static ConfigStore configStore(slotIO);
 
+// Configuration protocol: the engine reads live device facts through these hooks.
+class DeviceProtocolHooks : public ProtocolHooks {
+ public:
+  void fillStatus(DeviceStatusInfo& info) override;
+  void applyConfig(const DeviceConfig& config) override { mapping.setConfig(config); }
+  bool clearBonds() override { bleTransport.clearBonds(); return true; }
+};
+static DeviceProtocolHooks protocolHooks;
+static ProtocolEngine protocol(configStore, protocolHooks, FOOTPEDAL_FIRMWARE_REVISION,
+                               kMaxFramePayload, /*capabilities: USB HID | BLE HID*/ 0x3);
+static SerialConfigChannel serialConfig(protocol);
+
+class SerialSink : public ByteSink {
+ public:
+  void writeBytes(const uint8_t* d, uint32_t n) override { Serial.write(d, n); }
+};
+static SerialSink serialSink;
+
 #if FOOTPEDAL_DIAGNOSTICS
 static LoadResult g_load;           // what boot-time loading found
 static bool g_storageMounted = false;
 static uint8_t g_simPressed = 0;  // pedals held by the serial self-test
 static bool g_simNoUsbHost = false;  // self-test: treat the USB host as absent
+// Serial port mode: text diagnostics until the host sends 0x00, then binary
+// protocol frames only, until the serial connection closes.
+static bool g_protocolMode = false;
+
+class NullPrint : public Print {
+ public:
+  size_t write(uint8_t) override { return 1; }
+  size_t write(const uint8_t*, size_t n) override { return n; }
+};
+static NullPrint g_nullPrint;
+// Diagnostics output: silenced in protocol mode so text never mixes with frames.
+static Print& diag() { return g_protocolMode ? static_cast<Print&>(g_nullPrint) : static_cast<Print&>(Serial); }
 
 static void printHex2(uint8_t v) {
-  if (v < 0x10) Serial.print('0');
-  Serial.print(v, HEX);
+  if (v < 0x10) diag().print('0');
+  diag().print(v, HEX);
 }
 
 // Wraps a real transport and prints every report its host actually gets.
@@ -59,14 +93,14 @@ class LoggingTransport : public HidTransport {
   bool sendKeyboard(const KeyboardReport& r) override {
     const bool ok = inner_.sendKeyboard(r);
     if (ok) {
-      Serial.print(F("  -> "));
-      Serial.print(label_);
-      Serial.print(F(" keyboard: mods=0x"));
+      diag().print(F("  -> "));
+      diag().print(label_);
+      diag().print(F(" keyboard: mods=0x"));
       printHex2(r.modifiers);
-      Serial.print(F(" keys="));
+      diag().print(F(" keys="));
       for (uint8_t i = 0; i < hid::kMaxReportKeys; ++i) {
         printHex2(r.keys[i]);
-        Serial.print(i + 1 < hid::kMaxReportKeys ? ' ' : '\n');
+        diag().print(i + 1 < hid::kMaxReportKeys ? ' ' : '\n');
       }
     }
     return ok;
@@ -74,14 +108,14 @@ class LoggingTransport : public HidTransport {
   bool sendMouse(uint8_t buttons, int8_t wheel, int8_t pan) override {
     const bool ok = inner_.sendMouse(buttons, wheel, pan);
     if (ok) {
-      Serial.print(F("  -> "));
-      Serial.print(label_);
-      Serial.print(F(" mouse: buttons=0x"));
+      diag().print(F("  -> "));
+      diag().print(label_);
+      diag().print(F(" mouse: buttons=0x"));
       printHex2(buttons);
-      Serial.print(F(" wheel="));
-      Serial.print(wheel);
-      Serial.print(F(" pan="));
-      Serial.println(pan);
+      diag().print(F(" wheel="));
+      diag().print(wheel);
+      diag().print(F(" pan="));
+      diag().println(pan);
     }
     return ok;
   }
@@ -94,53 +128,53 @@ static LoggingTransport usbOut(usbTransport, "USB");
 static LoggingTransport bleOut(bleTransport, "BLE");
 
 static void printStorage() {
-  Serial.print(F("Storage: "));
+  diag().print(F("Storage: "));
   if (!g_storageMounted) {
-    Serial.println(F("UNAVAILABLE (file system not mounted), using defaults"));
+    diag().println(F("UNAVAILABLE (file system not mounted), using defaults"));
     return;
   }
   if (configStore.activeFromStorage()) {
-    Serial.print(F("active slot="));
-    Serial.print(configStore.activeSlot());
-    Serial.print(F(" seq="));
-    Serial.print(configStore.activeSequence());
+    diag().print(F("active slot="));
+    diag().print(configStore.activeSlot());
+    diag().print(F(" seq="));
+    diag().print(configStore.activeSequence());
   } else {
-    Serial.print(F("nothing stored, using defaults"));
+    diag().print(F("nothing stored, using defaults"));
   }
-  Serial.print(F(" (at boot: slot0="));
-  Serial.print(recordStatusName(g_load.slotStatus[0]));
-  Serial.print(F(" slot1="));
-  Serial.print(recordStatusName(g_load.slotStatus[1]));
-  Serial.println(')');
+  diag().print(F(" (at boot: slot0="));
+  diag().print(recordStatusName(g_load.slotStatus[0]));
+  diag().print(F(" slot1="));
+  diag().print(recordStatusName(g_load.slotStatus[1]));
+  diag().println(')');
 }
 
 static void printPedalMapping(uint8_t i) {
   const PedalMapping& m = mapping.config().pedals[i];
-  Serial.print(F("Pedal "));
-  Serial.print(i + 1);
-  Serial.print(m.enabled ? F(": ") : F(": (disabled) "));
+  diag().print(F("Pedal "));
+  diag().print(i + 1);
+  diag().print(m.enabled ? F(": ") : F(": (disabled) "));
   switch (m.action.type) {
     case ActionType::Keyboard:
-      Serial.print(F("key mods=0x"));
+      diag().print(F("key mods=0x"));
       printHex2(m.action.modifiers);
-      Serial.print(F(" key=0x"));
+      diag().print(F(" key=0x"));
       printHex2(m.action.key);
       break;
     case ActionType::MouseButton:
-      Serial.print(F("mouse button=0x"));
+      diag().print(F("mouse button=0x"));
       printHex2(m.action.mouseButton);
       break;
     case ActionType::Scroll:
-      Serial.print(F("scroll vertical="));
-      Serial.print(m.action.scrollVertical);
-      Serial.print(F(" horizontal="));
-      Serial.print(m.action.scrollHorizontal);
+      diag().print(F("scroll vertical="));
+      diag().print(m.action.scrollVertical);
+      diag().print(F(" horizontal="));
+      diag().print(m.action.scrollHorizontal);
       break;
     default:
-      Serial.print(F("none"));
+      diag().print(F("none"));
       break;
   }
-  Serial.println();
+  diag().println();
 }
 
 // Harmless mapping for automated persistence tests: modifiers only.
@@ -155,48 +189,48 @@ static DeviceConfig selfTestConfig() {
 static void saveAndApply(const DeviceConfig& c, const __FlashStringHelper* what) {
   ConfigError err = ConfigError::Ok;
   const SaveStatus st = configStore.save(c, &err);
-  Serial.print(F("SAVE "));
-  Serial.print(what);
-  Serial.print(F(": "));
-  Serial.print(saveStatusName(st));
+  diag().print(F("SAVE "));
+  diag().print(what);
+  diag().print(F(": "));
+  diag().print(saveStatusName(st));
   if (st == SaveStatus::InvalidConfig) {
-    Serial.print(' ');
-    Serial.print(configErrorName(err));
+    diag().print(' ');
+    diag().print(configErrorName(err));
   }
   if (st == SaveStatus::Saved) {
-    Serial.print(F(" slot="));
-    Serial.print(configStore.activeSlot());
-    Serial.print(F(" seq="));
-    Serial.print(configStore.activeSequence());
+    diag().print(F(" slot="));
+    diag().print(configStore.activeSlot());
+    diag().print(F(" seq="));
+    diag().print(configStore.activeSequence());
   }
-  Serial.println();
+  diag().println();
   mapping.setConfig(configStore.active());  // safe while pedals are held
 }
 
 static void printBanner() {
-  Serial.println(F("FootPedal (M6: on-device mappings) " FOOTPEDAL_FIRMWARE_REVISION));
+  diag().println(F("FootPedal (M7: configuration protocol) " FOOTPEDAL_FIRMWARE_REVISION));
   printStorage();
   for (uint8_t i = 0; i < kPedalCount; ++i) printPedalMapping(i);
-  Serial.print(F("Active transport: "));
-  Serial.println(activeTransportName(connection.active()));
-  Serial.print(F("USB host: "));
-  Serial.print(usbTransport.hostMounted() ? F("mounted") : F("not mounted"));
-  Serial.println(g_simNoUsbHost ? F(" (self-test: treated as absent)") : F(""));
-  Serial.print(F("BLE host: connected="));
-  Serial.print(bleTransport.connected() ? 1 : 0);
-  Serial.print(F(" bonded="));
-  Serial.print(bleTransport.bonded() ? 1 : 0);
-  Serial.print(F(" secured="));
-  Serial.println(bleTransport.hostReady() ? 1 : 0);
-  Serial.print(F("Self-test holds: 0x"));
+  diag().print(F("Active transport: "));
+  diag().println(activeTransportName(connection.active()));
+  diag().print(F("USB host: "));
+  diag().print(usbTransport.hostMounted() ? F("mounted") : F("not mounted"));
+  diag().println(g_simNoUsbHost ? F(" (self-test: treated as absent)") : F(""));
+  diag().print(F("BLE host: connected="));
+  diag().print(bleTransport.connected() ? 1 : 0);
+  diag().print(F(" bonded="));
+  diag().print(bleTransport.bonded() ? 1 : 0);
+  diag().print(F(" secured="));
+  diag().println(bleTransport.hostReady() ? 1 : 0);
+  diag().print(F("Self-test holds: 0x"));
   printHex2(g_simPressed);
-  Serial.println();
-  Serial.print(F("Pins now (1=open, 0=to GND): D0="));
-  Serial.print(digitalRead(D0));
-  Serial.print(F(" D1="));
-  Serial.print(digitalRead(D1));
-  Serial.print(F(" D2="));
-  Serial.println(digitalRead(D2));
+  diag().println();
+  diag().print(F("Pins now (1=open, 0=to GND): D0="));
+  diag().print(digitalRead(D0));
+  diag().print(F(" D1="));
+  diag().print(digitalRead(D1));
+  diag().print(F(" D2="));
+  diag().println(digitalRead(D2));
 }
 
 // Serial self-test (diagnostics builds only). One command per loop pass:
@@ -221,30 +255,35 @@ static PedalTransitions readSelfTestCommand(bool monitorConnected) {
     g_simNoUsbHost = false;
     return sim;
   }
+  if (g_protocolMode) return sim;  // bytes belong to the protocol channel
   if (Serial.available() <= 0) return sim;
   const int c = Serial.read();
+  if (c == 0x00) {
+    g_protocolMode = true;  // configurator connected: binary frames from now on
+    return sim;
+  }
   if (c >= 'a' && c < 'a' + kPedalCount) {
     const uint8_t bit = 1u << (c - 'a');
     if (!(g_simPressed & bit)) {
       g_simPressed |= bit;
       sim.pressedMask = bit;
-      Serial.print(F("SIM "));
+      diag().print(F("SIM "));
     }
   } else if (c >= 'A' && c < 'A' + kPedalCount) {
     const uint8_t bit = 1u << (c - 'A');
     if (g_simPressed & bit) {
       g_simPressed &= static_cast<uint8_t>(~bit);
       sim.releasedMask = bit;
-      Serial.print(F("SIM "));
+      diag().print(F("SIM "));
     }
   } else if (c == 'n') {
     g_simNoUsbHost = true;
-    Serial.println(F("SIM USB host treated as absent"));
+    diag().println(F("SIM USB host treated as absent"));
   } else if (c == 'N') {
     g_simNoUsbHost = false;
-    Serial.println(F("SIM USB host detection normal"));
+    diag().println(F("SIM USB host detection normal"));
   } else if (c == 'X') {
-    Serial.println(F("Clearing BLE bonds and rebooting"));
+    diag().println(F("Clearing BLE bonds and rebooting"));
     Serial.flush();
     bleTransport.clearBonds();
     delay(100);
@@ -259,14 +298,14 @@ static PedalTransitions readSelfTestCommand(bool monitorConnected) {
     if (configStore.activeFromStorage()) {
       const uint8_t junk[5] = {0xDE, 0xAD, 0xBE, 0xEF, 0x00};
       const bool ok = slotIO.write(configStore.activeSlot(), junk, sizeof(junk));
-      Serial.print(F("CORRUPTED slot "));
-      Serial.print(configStore.activeSlot());
-      Serial.println(ok ? F(" (takes effect at next boot)") : F(" FAILED"));
+      diag().print(F("CORRUPTED slot "));
+      diag().print(configStore.activeSlot());
+      diag().println(ok ? F(" (takes effect at next boot)") : F(" FAILED"));
     } else {
-      Serial.println(F("CORRUPT: nothing stored"));
+      diag().println(F("CORRUPT: nothing stored"));
     }
   } else if (c == 'R') {
-    Serial.println(F("Rebooting"));
+    diag().println(F("Rebooting"));
     Serial.flush();
     delay(100);
     NVIC_SystemReset();
@@ -280,9 +319,9 @@ static void printPedalEvents(const PedalTransitions& t) {
   for (uint8_t i = 0; i < kPedalCount; ++i) {
     const uint8_t bit = 1u << i;
     if (t.pressedMask & bit || t.releasedMask & bit) {
-      Serial.print(F("Pedal "));
-      Serial.print(i + 1);
-      Serial.println((t.pressedMask & bit) ? F(" pressed") : F(" released"));
+      diag().print(F("Pedal "));
+      diag().print(i + 1);
+      diag().println((t.pressedMask & bit) ? F(" pressed") : F(" released"));
     }
   }
 }
@@ -305,13 +344,36 @@ static HidTransport* transportFor(ActiveTransport t) {
   return nullptr;
 }
 
+void DeviceProtocolHooks::fillStatus(DeviceStatusInfo& info) {
+  info.activeTransport = static_cast<uint8_t>(connection.active());
+  info.usbMounted = usbTransport.hostMounted();
+  info.bleConnected = bleTransport.connected();
+  info.bleSecured = bleTransport.hostReady();
+  info.bleBonded = bleTransport.bonded();
+  info.pedalsPressed = pedals.pressedMask();
+#if FOOTPEDAL_DIAGNOSTICS
+  info.pedalsPressed |= g_simPressed;
+#endif
+  info.batteryPercent = 0xFF;  // Milestone 9
+  info.uptimeMs = millis();
+}
+
+// Feed received bytes to the protocol channel and handle a closed connection.
+static void serviceConfigChannel(bool serialConnected, bool protocolActive) {
+  static bool wasConnected = false;
+  if (wasConnected && !serialConnected) serialConfig.reset();
+  wasConnected = serialConnected;
+  if (!serialConnected || !protocolActive) return;
+  // Bounded per loop so pedal handling never waits long on a busy channel.
+  for (int i = 0; i < 128 && Serial.available() > 0; ++i)
+    serialConfig.onByte(static_cast<uint8_t>(Serial.read()), millis(), serialSink);
+}
+
 void setup() {
   // USB HID first, so the host sees keyboard + mouse at enumeration.
   usbTransport.begin();
 
-#if FOOTPEDAL_DIAGNOSTICS
-  Serial.begin(115200);  // No waiting: the banner prints whenever a monitor connects.
-#endif
+  Serial.begin(115200);  // configuration protocol (and diagnostics, if enabled)
 
   bleTransport.begin(FOOTPEDAL_FIRMWARE_REVISION);
 
@@ -320,6 +382,7 @@ void setup() {
   const bool storageMounted = slotIO.begin();
   const LoadResult loaded = storageMounted ? configStore.load() : LoadResult{defaultConfig(), false, kNoSlot, 0, {RecordStatus::Empty, RecordStatus::Empty}};
   mapping.setConfig(loaded.config);
+  protocol.setBootSlotStatus(loaded.slotStatus[0], loaded.slotStatus[1]);
 #if FOOTPEDAL_DIAGNOSTICS
   g_load = loaded;
   g_storageMounted = storageMounted;
@@ -332,13 +395,17 @@ void loop() {
 #if FOOTPEDAL_DIAGNOSTICS
   static bool monitorWasConnected = false;
   const bool monitorConnected = static_cast<bool>(Serial);  // host asserted DTR
+  if (!monitorConnected && monitorWasConnected) g_protocolMode = false;
   if (monitorConnected && !monitorWasConnected) printBanner();
   monitorWasConnected = monitorConnected;
   const PedalTransitions sim = readSelfTestCommand(monitorConnected);
+  serviceConfigChannel(monitorConnected, g_protocolMode);
   const bool usbHostMounted = usbTransport.hostMounted() && !g_simNoUsbHost;
 #else
+  serviceConfigChannel(static_cast<bool>(Serial), true);  // always protocol mode
   const bool usbHostMounted = usbTransport.hostMounted();
 #endif
+  protocol.tick(millis());
 
   // Pick the single active transport. setTransport() performs the safe switch:
   // all-released reports on the old transport (if it can still take them),
@@ -348,8 +415,8 @@ void loop() {
   HidTransport* const wantTransport = transportFor(want);
   if (wantTransport != output.transport()) {
 #if FOOTPEDAL_DIAGNOSTICS
-    Serial.print(F("TRANSPORT -> "));
-    Serial.println(activeTransportName(want));
+    diag().print(F("TRANSPORT -> "));
+    diag().println(activeTransportName(want));
 #endif
     output.setTransport(wantTransport);
   }
