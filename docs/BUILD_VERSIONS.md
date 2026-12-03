@@ -31,7 +31,7 @@ them pinned, and update this file when anything changes.
 | Library | Version | Used for |
 |---|---|---|
 | Adafruit_TinyUSB_Arduino | 1.7.0 | USB Serial now; USB HID in Milestone 3 |
-| Bluefruit52Lib | 0.21.0 | BLE HOGP candidate (Milestone 4 spike) |
+| Bluefruit52Lib | 0.21.0 | BLE HOGP: **adopted** after the Milestone 4 spike (see BLE_SPIKE.md) |
 | InternalFileSytem / Adafruit_LittleFS | 0.11.0 | On-device storage candidate (Milestone 6) |
 
 **Do not install a separate TinyUSB library** into `~/Documents/Arduino/libraries`.

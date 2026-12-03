@@ -13,7 +13,8 @@ You don't need the app to use the pedals.
 | 1 — Three physical inputs (debounced) | Done: verified on hardware with jumpers |
 | 2 — Action model and mapping engine | Done: unit-tested on the host; each pedal verified on hardware (Shift/Ctrl/Alt) |
 | 3 — USB keyboard and mouse | Keyboard verified end-to-end on macOS (self-test); mouse click/scroll still to verify with wired pedals; Windows/Linux untested |
-| 4+ | Not started |
+| 4 — BLE HID compatibility spike | Done: Bluefruit52Lib 0.21.0 adopted; BLE keyboard, bonding, reconnect and USB coexistence verified on macOS ([docs/BLE_SPIKE.md](docs/BLE_SPIKE.md)) |
+| 5+ | Not started |
 
 ## Repository layout
 
