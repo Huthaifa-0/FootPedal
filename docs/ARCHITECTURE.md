@@ -38,6 +38,8 @@ stay thin.
 | Output manager | `src/output/output_manager.{h,cpp}` | Yes |
 | Transport interface | `src/transports/hid_transport.h` | Yes |
 | USB HID transport | `src/transports/usb_hid.{h,cpp}` | No (TinyUSB) |
+| BLE HID transport | `src/transports/ble_hid.{h,cpp}` | No (Bluefruit) |
+| Connection manager | `src/transports/connection_manager.{h,cpp}` | Yes |
 
 ## Action model (v1)
 
@@ -137,8 +139,42 @@ pass:
 |---|---|
 | `a` / `b` / `c` | Press pedal 1 / 2 / 3 |
 | `A` / `B` / `C` | Release pedal 1 / 2 / 3 |
+| `n` / `N` | Treat the USB host as absent (forces BLE fallback) / back to normal |
+| `X` | Clear all BLE bonds and reboot (hosts must pair again) |
 | `?` | Print the status banner |
 
 Simulated presses go through the same mapping, output and USB path as real
 ones. When the serial connection drops (DTR falls), every simulated hold is
-released. `tools/usb_selftest.py` uses these commands.
+released and USB detection returns to normal. `tools/usb_selftest.py` uses these commands.
+
+## Connection manager (USB priority, BLE fallback)
+
+`ConnectionManager::update(now, usbHostMounted, bleHostReady)` returns the one
+active transport:
+
+| Condition | Active |
+|---|---|
+| USB host mounted continuously for 250 ms | USB |
+| Otherwise, BLE host connected **and** encrypted | BLE |
+| Otherwise | none |
+
+- **Leaving a transport is immediate.** USB unmounting or BLE disconnecting
+  means that host is gone, so there's no reason to hold on to it.
+- **Switching to USB waits 250 ms**, so a noisy insertion can't flap between
+  transports. Unit tests confirm USB toggling every 100 ms never selects USB.
+- **Switching to BLE is immediate.** "Secured" is already a late, stable
+  signal.
+- **USB power alone never counts as a host.** Only `mounted()` (enumerated and
+  configured) does, so a charger leaves BLE active.
+
+The sketch calls `output.setTransport()` whenever the choice changes. That
+gives the safe switch:
+1. all-released reports on the old transport (if it still accepts them),
+2. clear every held key and button,
+3. start the new transport from neutral.
+
+Pedals still held physically aren't pressed again on the new transport.
+
+BLE stays advertising and connected while USB is active. The two coexist
+(see BLE_SPIKE.md), and only the active transport ever gets reports, so there's
+no duplicate output.

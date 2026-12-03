@@ -82,3 +82,19 @@ AppleUserHIDEventDriver. No app or driver is installed.
 as seen by macOS; latency from serial command to macOS had a median of about
 3 ms and a maximum of 9 ms. A 1.5 s hold sent one report. A serial disconnect
 while held released Shift within 4 ms.
+
+## Milestone 5 build result
+
+With diagnostics: `127804 bytes` (15%) of flash and `14236 bytes` of RAM. With
+`-DFOOTPEDAL_DIAGNOSTICS=0`: `124444 bytes`. No warnings in project files.
+
+`tools/switching_selftest.py` passed 19 of 19 checks on macOS 26.0:
+- Reports go only over the active transport (USB 10/10, BLE 10/10, with none
+  on the other).
+- Fallback to BLE takes 11 ms; switching back to USB takes 256 ms (the settle
+  time).
+- Switching while Shift is held releases it on the Mac, and it isn't pressed
+  again.
+- A serial drop restores normal state.
+
+The BLE bond survived reflashing: the Mac reconnected on its own.

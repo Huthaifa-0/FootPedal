@@ -14,7 +14,8 @@ You don't need the app to use the pedals.
 | 2 — Action model and mapping engine | Done: unit-tested on the host; each pedal verified on hardware (Shift/Ctrl/Alt) |
 | 3 — USB keyboard and mouse | Keyboard verified end-to-end on macOS (self-test); mouse click/scroll still to verify with wired pedals; Windows/Linux untested |
 | 4 — BLE HID compatibility spike | Done: Bluefruit52Lib 0.21.0 adopted; BLE keyboard, bonding, reconnect and USB coexistence verified on macOS ([docs/BLE_SPIKE.md](docs/BLE_SPIKE.md)) |
-| 5+ | Not started |
+| 5 — Automatic USB/BLE switching | Done: USB priority, BLE fallback and safe switching verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
+| 6+ | Not started |
 
 ## Repository layout
 
@@ -51,6 +52,12 @@ python3 tools/usb_selftest.py /dev/cu.usbmodem1101
 
 It presses and releases pedal 1 (Shift) through the serial self-test commands
 and checks through macOS that the USB keyboard really changed Shift's state.
+
+Transport switching self-test (also needs the board paired over Bluetooth):
+
+```bash
+python3 tools/switching_selftest.py /dev/cu.usbmodem1101
+```
 
 Run the host unit tests:
 
