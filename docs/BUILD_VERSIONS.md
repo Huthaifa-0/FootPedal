@@ -98,3 +98,15 @@ With diagnostics: `127804 bytes` (15%) of flash and `14236 bytes` of RAM. With
 - A serial drop restores normal state.
 
 The BLE bond survived reflashing: the Mac reconnected on its own.
+
+## Milestone 6 build result
+
+With diagnostics: `131720 bytes` (16%) of flash and `14304 bytes` of RAM. With
+`-DFOOTPEDAL_DIAGNOSTICS=0`: `125600 bytes`. No warnings in project files.
+
+`tools/storage_selftest.py` passed 18 of 18 checks on hardware:
+- A saved mapping survives a reboot and drives the output (checked through
+  macOS: Ctrl versus Shift).
+- With the newest slot corrupted, the board loads the older slot.
+- With both slots corrupted, it uses the defaults.
+- A new save recovers it.

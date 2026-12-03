@@ -40,6 +40,9 @@ stay thin.
 | USB HID transport | `src/transports/usb_hid.{h,cpp}` | No (TinyUSB) |
 | BLE HID transport | `src/transports/ble_hid.{h,cpp}` | No (Bluefruit) |
 | Connection manager | `src/transports/connection_manager.{h,cpp}` | Yes |
+| Config record codec | `src/storage/config_codec.{h,cpp}` | Yes |
+| Two-slot config store | `src/storage/config_store.{h,cpp}` | Yes |
+| Flash slot I/O | `src/storage/flash_slot_io.{h,cpp}` | No (InternalFS) |
 
 ## Action model (v1)
 
@@ -141,6 +144,9 @@ pass:
 | `A` / `B` / `C` | Release pedal 1 / 2 / 3 |
 | `n` / `N` | Treat the USB host as absent (forces BLE fallback) / back to normal |
 | `X` | Clear all BLE bonds and reboot (hosts must pair again) |
+| `T` / `K` / `D` | Save and apply: bring-up mapping (Shift / left click / scroll down), self-test mapping (Ctrl / Shift / none), defaults |
+| `Z` | Corrupt the active storage slot (recovery test; takes effect at the next boot) |
+| `R` | Reboot |
 | `?` | Print the status banner |
 
 Simulated presses go through the same mapping, output and USB path as real
@@ -178,3 +184,61 @@ Pedals still held physically aren't pressed again on the new transport.
 BLE stays advertising and connected while USB is active. The two coexist
 (see BLE_SPIKE.md), and only the active transport ever gets reports, so there's
 no duplicate output.
+
+## On-device configuration storage
+
+The board's flash is the source of truth for mappings. At boot,
+`ConfigStore::load()` reads both slots and uses the newest valid one. If
+neither is valid, it uses `defaultConfig()` and writes nothing, to avoid
+needless flash wear. A missing or corrupt store never stops the device from
+working as a keyboard and mouse.
+
+### Record format 1 (40 bytes, little-endian)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `FPCF` |
+| 4 | 1 | Record format version (1) |
+| 5 | 1 | Config schema version (`kConfigSchemaVersion` = 1) |
+| 6 | 2 | Payload length (24) |
+| 8 | 4 | Sequence number. Higher is newer; compared wrap-safely as `int32(a-b) > 0` |
+| 12 | 4 | CRC-32 (IEEE 802.3, reflected 0xEDB88320) over bytes 0–11 plus the payload |
+| 16 | 24 | 3 pedals × 8 bytes: `enabled, type, modifiers, key, mouseButton, scrollV (int8), scrollH (int8), reserved=0` |
+
+A record is used only if it passes every check: length, magic, format
+version, payload length, CRC, schema version, then `validateConfig()`. A
+record with an intact CRC but invalid contents is rejected too
+(`INVALID_CONFIG`).
+
+### Save (`ConfigStore::save`)
+
+1. Validate. An invalid config is rejected and nothing is written.
+2. If the config is identical to the active one, return `UNCHANGED` without
+   writing.
+3. Write the record, with sequence + 1, to the slot that does **not** hold the
+   active config. That keeps the last known-good config untouched.
+4. Read the slot back and decode it. Only a record that verifies becomes
+   active. A failed write or verify leaves the active config unchanged, and the
+   next save tries the same slot again.
+
+A save that's interrupted (power lost, torn write) leaves a slot that fails its
+length or CRC check. The next boot skips it and loads the other slot.
+
+The mapping engine picks up a new config straight away. That's safe while
+pedals are held, because releases are tracked by ownership.
+
+### Flash layout
+
+Slots are files in the core's internal LittleFS (`InternalFS`, 28 KB at
+0xED000, which also holds Bluefruit's BLE bonds): `/footpedal/config0.bin` and
+`/footpedal/config1.bin`. This library's `FILE_O_WRITE` appends, so a slot is
+removed and then rewritten. Only the inactive slot is ever rewritten. LittleFS
+handles wear levelling, and a save writes about 40 bytes.
+
+### Reset
+
+`ConfigStore::resetToDefaults()` saves `defaultConfig()` through the same
+verified path. BLE bonds are separate and aren't touched. For now the only way
+to trigger a reset is the diagnostics command `D`. The configuration protocol
+(Milestone 7) adds `RESET_CONFIG`. There's no physical reset sequence, so a
+pedal press can never erase the configuration.

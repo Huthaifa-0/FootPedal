@@ -4,15 +4,17 @@ CXXFLAGS ?= -std=c++11 -Wall -Wextra -Werror -O1
 SRC := ../../firmware/FootPedal/src
 LIB_SRCS := $(SRC)/output/input_state.cpp $(SRC)/actions/mapping_engine.cpp \
             $(SRC)/config/config_defaults.cpp $(SRC)/config/config_validation.cpp \
-            $(SRC)/output/output_manager.cpp $(SRC)/transports/connection_manager.cpp
+            $(SRC)/output/output_manager.cpp $(SRC)/transports/connection_manager.cpp \
+            $(SRC)/storage/config_codec.cpp $(SRC)/storage/config_store.cpp
 HDRS := $(shell find $(SRC) -name '*.h')
 
 .PHONY: test clean
-test: bin/test_debouncer bin/test_mapping bin/test_output bin/test_connection
+test: bin/test_debouncer bin/test_mapping bin/test_output bin/test_connection bin/test_storage
 	./bin/test_debouncer
 	./bin/test_mapping
 	./bin/test_output
 	./bin/test_connection
+	./bin/test_storage
 
 bin/test_debouncer: test_debouncer.cpp $(HDRS)
 	@mkdir -p bin
@@ -29,6 +31,10 @@ bin/test_output: test_output.cpp test_common.h $(LIB_SRCS) $(HDRS)
 bin/test_connection: test_connection.cpp test_common.h $(LIB_SRCS) $(HDRS)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) -o $@ test_connection.cpp $(LIB_SRCS)
+
+bin/test_storage: test_storage.cpp test_common.h $(LIB_SRCS) $(HDRS)
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) -o $@ test_storage.cpp $(LIB_SRCS)
 
 clean:
 	rm -rf bin

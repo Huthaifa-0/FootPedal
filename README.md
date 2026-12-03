@@ -15,7 +15,8 @@ You don't need the app to use the pedals.
 | 3 — USB keyboard and mouse | Keyboard verified end-to-end on macOS (self-test); mouse click/scroll still to verify with wired pedals; Windows/Linux untested |
 | 4 — BLE HID compatibility spike | Done: Bluefruit52Lib 0.21.0 adopted; BLE keyboard, bonding, reconnect and USB coexistence verified on macOS ([docs/BLE_SPIKE.md](docs/BLE_SPIKE.md)) |
 | 5 — Automatic USB/BLE switching | Done: USB priority, BLE fallback and safe switching verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
-| 6+ | Not started |
+| 6 — On-device configuration storage | Done: two verified slots in internal flash; persistence and corruption recovery verified on hardware (18/18 self-test) |
+| 7+ | Not started |
 
 ## Repository layout
 
@@ -41,7 +42,6 @@ Build options (add with `--build-property "compiler.cpp.extra_flags=-D..."`):
 | Flag | Default | Effect |
 |---|---|---|
 | `FOOTPEDAL_DIAGNOSTICS` | 1 | Serial diagnostics and the serial self-test. Set to 0 for production. |
-| `FOOTPEDAL_HW_TEST_CONFIG` | 0 | Bring-up mapping: 1=Shift, 2=left click, 3=scroll down. |
 
 USB self-test (macOS, diagnostics build, close any serial monitor first, don't
 type while it runs):
@@ -52,6 +52,16 @@ python3 tools/usb_selftest.py /dev/cu.usbmodem1101
 
 It presses and releases pedal 1 (Shift) through the serial self-test commands
 and checks through macOS that the USB keyboard really changed Shift's state.
+
+The mapping is stored on the board. In a diagnostics build, the serial command
+`T` saves the bring-up mapping (1=Shift, 2=left click, 3=scroll down) and `D`
+restores the defaults. See docs/ARCHITECTURE.md for the full command list.
+
+Storage self-test (reboots the board five times; leaves the defaults stored):
+
+```bash
+python3 tools/storage_selftest.py /dev/cu.usbmodem1101
+```
 
 Transport switching self-test (also needs the board paired over Bluetooth):
 
