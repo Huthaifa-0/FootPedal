@@ -8,4 +8,12 @@ publish = false
 
 [dependencies]
 anyhow = "1"
+btleplug = { version = "0.13.5", optional = true }
+futures = { version = "0.3.34", optional = true }
 serialport = { version = "4.10", default-features = false }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "macros"], optional = true }
+uuid = { version = "1.29.3", optional = true }
+
+[features]
+# Bluetooth LE configuration channel (used by the desktop configurator).
+ble = ["dep:btleplug", "dep:tokio", "dep:futures", "dep:uuid"]

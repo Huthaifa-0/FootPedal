@@ -14,6 +14,7 @@ interface PedalView {
 }
 interface ConfigView { pedals: PedalView[]; saved_on_device: boolean; save_number: number; }
 interface Overview {
+  link: "USB" | "Bluetooth";
   port: string; firmware: string; protocol: number; transport: string; usb_connected: boolean;
   bluetooth: string; settings: string; battery: number | null; pairing_seconds_left: number;
   test_mode: boolean;
@@ -213,7 +214,8 @@ async function refreshOverview(): Promise<boolean> {
   try {
     const o = await invoke<Overview>("overview");
     connected = true;
-    const via = o.transport === "USB cable" ? "Connected by USB" : o.transport === "Bluetooth" ? "Connected by Bluetooth" : "Connected";
+    // How this app reaches the FootPedal (not the same as how it types).
+    const via = o.link === "Bluetooth" ? "Connected by Bluetooth" : "Connected by USB";
     setConnection(true, via);
     $("fact-transport").textContent = o.transport === "None" ? "Not sending to a computer right now" : o.transport;
     $("fact-bluetooth").textContent = o.pairing_seconds_left > 0 ? `${o.bluetooth} · pairing open for ${o.pairing_seconds_left} s` : o.bluetooth;
@@ -273,7 +275,7 @@ async function poll(): Promise<void> {
       window.clearInterval(testModeTimer);
       showTestMode(false);   // the FootPedal ends test mode when the connection closes
       setConnection(false, "Offline");
-      setMessage("message", "The FootPedal was disconnected. Connect it with a USB data cable.", true);
+      setMessage("message", "The FootPedal was disconnected. Connect it with a USB data cable, or make sure it is on and paired over Bluetooth.", true);
       renderAssignments();
     }
     delay = 1500;

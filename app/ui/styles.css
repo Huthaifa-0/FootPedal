@@ -2,6 +2,13 @@
    "FootPedal · UI - Components" (page "FootPedal · Editable UI").
    Token names and values follow the Figma variables (--fp-*). */
 
+/* Fonts from the design, bundled with the app (SIL Open Font License 1.1;
+   licences in fonts/). Latin subset; the app loads nothing from the web. */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 300; font-display: swap; src: url("fonts/inter-latin-300-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/inter-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/inter-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Roboto Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/roboto-mono-latin-400-normal.woff2") format("woff2"); }
+
 :root {
   /* Figma variables */
   --fp-background: #111725;

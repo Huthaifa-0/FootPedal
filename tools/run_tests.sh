@@ -32,8 +32,10 @@ if [ "$sanitize" = 1 ]; then
     CXXFLAGS="-std=c++11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=all"
 fi
 
-step "Rust: shared core"
+step "Rust: shared core (USB only, offline)"
 (cd "$root/tools/footpedal-core" && cargo test --offline --quiet)
+step "Rust: shared core with Bluetooth"
+(cd "$root/tools/footpedal-core" && cargo test --features ble --quiet)
 step "Rust: CLI builds"
 (cd "$root/tools/footpedal-cli" && cargo build --offline --quiet)
 step "Rust: configurator backend"

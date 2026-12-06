@@ -4,5 +4,7 @@
 //! desktop configurator.
 
 pub mod actions;
+#[cfg(feature = "ble")]
+pub mod ble;
 pub mod device;
 pub mod protocol;

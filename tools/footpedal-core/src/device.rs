@@ -76,10 +76,121 @@ pub struct CommitResult {
     pub sequence: u32,
 }
 
-pub struct Device {
+/// Moves whole protocol frames to and from a FootPedal. The USB serial port
+/// wraps frames in COBS; Bluetooth sends one raw frame per write and receives
+/// one per notification (docs/CONFIGURATION_PROTOCOL.md).
+pub trait FrameLink: Send {
+    fn send_frame(&mut self, raw: &[u8]) -> Result<()>;
+    /// Next frame's raw bytes within `timeout`, or None.
+    fn recv_frame(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>>;
+    /// Send bytes exactly as given (tests of damaged frames). Serial only.
+    fn send_raw(&mut self, _bytes: &[u8]) -> Result<()> {
+        bail!("not supported on this connection")
+    }
+    /// Close and reconnect (the device discards a half-finished update).
+    fn reopen(&mut self) -> Result<()> {
+        bail!("not supported on this connection")
+    }
+    /// "USB" or "Bluetooth".
+    fn kind(&self) -> &'static str;
+}
+
+/// The USB CDC serial port, in protocol mode.
+pub struct SerialLink {
     port: Option<Box<dyn serialport::SerialPort>>,
     rx: Vec<u8>,
+    path: String,
+}
+
+impl SerialLink {
+    pub fn open(path: &str) -> Result<SerialLink> {
+        let mut link = SerialLink { port: None, rx: Vec::new(), path: path.to_string() };
+        link.connect()?;
+        Ok(link)
+    }
+
+    fn connect(&mut self) -> Result<()> {
+        let mut port = serialport::new(&self.path, 115_200)
+            .timeout(Duration::from_millis(20))
+            .open()
+            .with_context(|| format!("could not open {} (is another program using it?)", self.path))?;
+        port.write_data_terminal_ready(true).ok();
+        self.port = Some(port);
+        // Enter protocol mode, then discard anything sent before (e.g. a diagnostics banner).
+        self.port().write_all(&[0x00])?;
+        self.port().flush()?;
+        sleep(Duration::from_millis(150));
+        self.drain();
+        Ok(())
+    }
+
+    fn port(&mut self) -> &mut Box<dyn serialport::SerialPort> {
+        self.port.as_mut().expect("serial port is open")
+    }
+
+    fn drain(&mut self) {
+        let mut buf = [0u8; 512];
+        let end = Instant::now() + Duration::from_millis(100);
+        while Instant::now() < end {
+            match self.port().read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+        }
+        self.rx.clear();
+    }
+}
+
+impl FrameLink for SerialLink {
+    fn send_frame(&mut self, raw: &[u8]) -> Result<()> {
+        let mut wire = protocol::cobs_encode(raw);
+        wire.push(0);
+        self.send_raw(&wire)
+    }
+
+    fn recv_frame(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>> {
+        let deadline = Instant::now() + timeout;
+        let mut buf = [0u8; 512];
+        loop {
+            if let Some(pos) = self.rx.iter().position(|&b| b == 0) {
+                let chunk: Vec<u8> = self.rx.drain(..=pos).collect();
+                if let Some(raw) = protocol::cobs_decode(&chunk[..chunk.len() - 1]) {
+                    return Ok(Some(raw));
+                }
+                continue;
+            }
+            if Instant::now() >= deadline {
+                return Ok(None);
+            }
+            match self.port().read(&mut buf) {
+                Ok(n) => self.rx.extend_from_slice(&buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
+                Err(e) => return Err(e).context("reading from the device"),
+            }
+        }
+    }
+
+    fn send_raw(&mut self, bytes: &[u8]) -> Result<()> {
+        self.port().write_all(bytes)?;
+        self.port().flush()?;
+        Ok(())
+    }
+
+    fn reopen(&mut self) -> Result<()> {
+        self.port = None;
+        sleep(Duration::from_millis(200));
+        self.connect()
+    }
+
+    fn kind(&self) -> &'static str {
+        "USB"
+    }
+}
+
+pub struct Device {
+    link: Box<dyn FrameLink>,
     next_id: u8,
+    /// Where the device is: a serial port path, or "Bluetooth".
     pub path: String,
 }
 
@@ -99,78 +210,46 @@ pub fn find_ports() -> Vec<String> {
 }
 
 impl Device {
+    /// Open a FootPedal on a USB serial port.
     pub fn open(path: &str) -> Result<Device> {
-        let mut dev = Device { port: None, rx: Vec::new(), next_id: 1, path: path.to_string() };
-        dev.connect()?;
-        Ok(dev)
+        Ok(Device::with_link(Box::new(SerialLink::open(path)?), path))
     }
 
-    fn connect(&mut self) -> Result<()> {
-        let mut port = serialport::new(&self.path, 115_200)
-            .timeout(Duration::from_millis(20))
-            .open()
-            .with_context(|| format!("could not open {} (is another program using it?)", self.path))?;
-        port.write_data_terminal_ready(true).ok();
-        self.port = Some(port);
-        // Enter protocol mode, then discard anything sent before (e.g. a diagnostics banner).
-        self.port().write_all(&[0x00])?;
-        self.port().flush()?;
-        sleep(Duration::from_millis(150));
-        self.drain();
-        Ok(())
+    /// Use any frame link (Bluetooth, or an in-memory fake in tests).
+    pub fn with_link(link: Box<dyn FrameLink>, path: &str) -> Device {
+        Device { link, next_id: 1, path: path.to_string() }
+    }
+
+    /// "USB" or "Bluetooth".
+    pub fn link_kind(&self) -> &'static str {
+        self.link.kind()
     }
 
     /// Close the connection (the device discards any half-finished update),
     /// then connect again.
     pub fn reopen(&mut self) -> Result<()> {
-        self.port = None;
-        sleep(Duration::from_millis(200));
-        self.connect()
+        self.link.reopen()
     }
 
-    fn port(&mut self) -> &mut Box<dyn serialport::SerialPort> {
-        self.port.as_mut().expect("serial port is open")
-    }
-
-    fn drain(&mut self) {
-        let mut buf = [0u8; 512];
-        let end = Instant::now() + Duration::from_millis(100);
-        while Instant::now() < end {
-            match self.port().read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {}
-            }
-        }
-        self.rx.clear();
-    }
-
+    /// Send bytes exactly as given (serial only; used to test damaged frames).
     pub fn send_bytes(&mut self, bytes: &[u8]) -> Result<()> {
-        self.port().write_all(bytes)?;
-        self.port().flush()?;
-        Ok(())
+        self.link.send_raw(bytes)
     }
 
-    /// Next decodable frame within `timeout` (undecodable chunks are skipped).
+    /// Next decodable frame within `timeout` (undecodable ones are skipped).
     pub fn read_frame(&mut self, timeout: Duration) -> Result<Option<Frame>> {
         let deadline = Instant::now() + timeout;
-        let mut buf = [0u8; 512];
-        loop {
-            if let Some(pos) = self.rx.iter().position(|&b| b == 0) {
-                let chunk: Vec<u8> = self.rx.drain(..=pos).collect();
-                if let Some(f) = protocol::cobs_decode(&chunk[..chunk.len() - 1]).and_then(|raw| Frame::parse(&raw)) {
-                    return Ok(Some(f));
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match self.link.recv_frame(left)? {
+                Some(raw) => {
+                    if let Some(f) = Frame::parse(&raw) {
+                        return Ok(Some(f));
+                    }
                 }
-                continue;
-            }
-            if Instant::now() >= deadline {
-                return Ok(None);
-            }
-            match self.port().read(&mut buf) {
-                Ok(n) => self.rx.extend_from_slice(&buf[..n]),
-                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
-                Err(e) => return Err(e).context("reading from the device"),
+                None => return Ok(None),
             }
         }
+        Ok(None)
     }
 
     pub fn fresh_id(&mut self) -> u8 {
@@ -183,10 +262,9 @@ impl Device {
     /// device answers from its retry cache) and return the matching response.
     pub fn exchange(&mut self, version: u8, id: u8, command: u8, payload: &[u8]) -> Result<Frame> {
         let req = Frame { version, request_id: id, command, status: 0, payload: payload.to_vec() };
-        let mut wire = protocol::cobs_encode(&req.to_bytes());
-        wire.push(0);
+        let raw = req.to_bytes();
         for _ in 0..ATTEMPTS {
-            self.send_bytes(&wire)?;
+            self.link.send_frame(&raw)?;
             let deadline = Instant::now() + RESPONSE_TIMEOUT;
             while let Some(left) = deadline.checked_duration_since(Instant::now()) {
                 match self.read_frame(left)? {
@@ -329,5 +407,180 @@ impl Device {
 
     pub fn clear_bonds(&mut self) -> Result<()> {
         self.request(cmd::CLEAR_BONDS, b"CLEAR").map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{encode_record, Action, Config, Pedal};
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
+
+    /// A FootPedal in memory, speaking raw frames like the Bluetooth link.
+    #[derive(Default)]
+    struct FakeState {
+        max_payload: u16,
+        record: Vec<u8>,
+        staged: Vec<u8>,
+        validated: bool,
+        saves: u32,
+        test_mode: bool,
+        drop_next_response: bool,
+        last: Option<(u8, u8, Vec<u8>)>,
+        out: VecDeque<Vec<u8>>,
+        requests: u32,
+    }
+
+    struct FakeLink(Arc<Mutex<FakeState>>);
+
+    fn reply(req: &Frame, status: u8, payload: Vec<u8>) -> Vec<u8> {
+        Frame { version: 1, request_id: req.request_id, command: req.command, status, payload }.to_bytes()
+    }
+
+    impl FrameLink for FakeLink {
+        fn send_frame(&mut self, raw: &[u8]) -> Result<()> {
+            let mut s = self.0.lock().unwrap();
+            s.requests += 1;
+            let req = Frame::parse(raw).expect("valid request");
+            // Retry cache, like the firmware: same id + command -> same response.
+            if let Some((id, c, resp)) = s.last.clone() {
+                if id == req.request_id && c == req.command {
+                    s.out.push_back(resp);
+                    return Ok(());
+                }
+            }
+            let resp = match req.command {
+                cmd::GET_DEVICE_INFO => {
+                    let mut p = vec![0u8; 26];
+                    p[0] = 1;
+                    p[1..5].copy_from_slice(b"fake");
+                    p[17] = 3;
+                    p[18] = 1;
+                    p[19] = 1;
+                    p[20..22].copy_from_slice(&s.max_payload.to_le_bytes());
+                    reply(&req, 0, p)
+                }
+                cmd::GET_STATUS => {
+                    let mut p = vec![0u8; 23];
+                    p[22] = s.test_mode as u8;
+                    reply(&req, 0, p)
+                }
+                cmd::GET_CONFIG => {
+                    let off = u16::from_le_bytes([req.payload[0], req.payload[1]]) as usize;
+                    let n = (s.record.len() - off).min(s.max_payload as usize - 4);
+                    let mut p = (s.record.len() as u16).to_le_bytes().to_vec();
+                    p.extend_from_slice(&(off as u16).to_le_bytes());
+                    p.extend_from_slice(&s.record[off..off + n]);
+                    reply(&req, 0, p)
+                }
+                cmd::BEGIN_CONFIG => {
+                    s.staged.clear();
+                    s.validated = false;
+                    reply(&req, 0, vec![])
+                }
+                cmd::WRITE_CONFIG => {
+                    assert!(req.payload.len() <= s.max_payload as usize, "write larger than the link allows");
+                    s.staged.extend_from_slice(&req.payload[2..]);
+                    s.validated = false;
+                    reply(&req, 0, (s.staged.len() as u16).to_le_bytes().to_vec())
+                }
+                cmd::VALIDATE_CONFIG => {
+                    s.validated = protocol::decode_record(&s.staged).is_ok();
+                    reply(&req, if s.validated { 0 } else { status::INVALID_CONFIG }, vec![])
+                }
+                cmd::COMMIT_CONFIG => {
+                    if !s.validated {
+                        reply(&req, status::BAD_STATE, vec![])
+                    } else {
+                        s.saves += 1;
+                        s.record = s.staged.clone();
+                        reply(&req, 0, vec![0, 0, 1, 0, 0, 0])
+                    }
+                }
+                cmd::SET_TEST_MODE => {
+                    s.test_mode = req.payload[0] == 1;
+                    reply(&req, 0, vec![s.test_mode as u8, 30])
+                }
+                _ => reply(&req, status::UNKNOWN_COMMAND, vec![]),
+            };
+            s.last = Some((req.request_id, req.command, resp.clone()));
+            if s.drop_next_response {
+                s.drop_next_response = false; // lost on the air; the host must resend
+            } else {
+                s.out.push_back(resp);
+            }
+            Ok(())
+        }
+
+        fn recv_frame(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>> {
+            Ok(self.0.lock().unwrap().out.pop_front())
+        }
+
+        fn kind(&self) -> &'static str {
+            "Bluetooth"
+        }
+    }
+
+    fn sample() -> Config {
+        Config {
+            schema_version: 1,
+            pedals: [
+                Pedal { enabled: true, action: Action::Keyboard { modifiers: 0, key: 0xE1 } },
+                Pedal { enabled: true, action: Action::Keyboard { modifiers: 0x01, key: 0x06 } },
+                Pedal { enabled: false, action: Action::Scroll { vertical: -3, horizontal: 0 } },
+            ],
+        }
+    }
+
+    fn fake(max_payload: u16) -> (Device, Arc<Mutex<FakeState>>) {
+        let state = Arc::new(Mutex::new(FakeState {
+            max_payload,
+            record: encode_record(&sample(), 7).to_vec(),
+            ..Default::default()
+        }));
+        (Device::with_link(Box::new(FakeLink(state.clone())), "Bluetooth"), state)
+    }
+
+    #[test]
+    fn small_link_reads_config_in_chunks() {
+        let (mut d, s) = fake(16); // 12 data bytes per GET_CONFIG response
+        let (cfg, seq) = d.get_config().unwrap();
+        assert_eq!((cfg, seq), (sample(), 7));
+        assert!(s.lock().unwrap().requests >= 4);
+        assert_eq!(d.link_kind(), "Bluetooth");
+    }
+
+    #[test]
+    fn update_respects_link_payload_and_commits_once() {
+        let (mut d, s) = fake(16); // writes must be split into 14-byte chunks
+        let mut new_cfg = sample();
+        new_cfg.pedals[0].action = Action::MouseButton(0x02);
+        let r = d.apply_config(&new_cfg).unwrap();
+        assert_eq!(r.save_status, 0);
+        assert_eq!(d.get_config().unwrap().0, new_cfg);
+        assert_eq!(s.lock().unwrap().saves, 1);
+    }
+
+    #[test]
+    fn lost_response_is_resent_and_not_executed_twice() {
+        let (mut d, s) = fake(56);
+        let mut new_cfg = sample();
+        new_cfg.pedals[1].enabled = false;
+        // Stage and validate, then lose the COMMIT response once.
+        d.upload_record(&encode_record(&new_cfg, 0), 54).unwrap();
+        d.request(cmd::VALIDATE_CONFIG, &[]).unwrap();
+        s.lock().unwrap().drop_next_response = true;
+        d.commit().unwrap();
+        assert_eq!(s.lock().unwrap().saves, 1);
+    }
+
+    #[test]
+    fn test_mode_round_trip() {
+        let (mut d, _) = fake(56);
+        assert_eq!(d.set_test_mode(true).unwrap(), (true, 30));
+        assert!(d.status().unwrap().test_mode);
+        assert_eq!(d.set_test_mode(false).unwrap(), (false, 30));
+        assert!(!d.status().unwrap().test_mode);
     }
 }

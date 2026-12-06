@@ -355,5 +355,14 @@ Editable UI", frames 4:8, 4:72, 4:150 and 4:227).
   input, and Reset / Undo / Save.
 - **Dialogs:** Assign (extended with every action type), Settings (not in the
   design) and Confirm.
-- **Fonts:** the app uses Inter or Roboto Mono when they're installed, and the
-  system fonts otherwise. It bundles no fonts.
+- **Fonts:** Inter (300/400/600) and Roboto Mono (400), Latin subset, are
+  bundled in `app/ui/fonts/` under the SIL Open Font License, with the licence
+  files alongside.
+- **Connection:** the backend connects over USB first. With no USB FootPedal,
+  it searches over Bluetooth (`footpedal-core` feature `ble`, using
+  `btleplug`), at most every 10 s. It first asks the system for
+  already-connected devices, because a paired pedal no longer advertises.
+  Device work runs on a blocking thread, never the window's main thread.
+  `Info.plist` declares Bluetooth use for macOS.
+- **Test mode:** the "Test without sending keys" switch renews a 30-second
+  lease on the FootPedal every 10 s (`SET_TEST_MODE`).

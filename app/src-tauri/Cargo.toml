@@ -13,4 +13,4 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 anyhow = "1"
-footpedal-core = { path = "../../tools/footpedal-core" }
+footpedal-core = { path = "../../tools/footpedal-core", features = ["ble"] }

@@ -1,6 +1,7 @@
 //! FootPedal configurator backend. The pedals never need this app: it only
 //! reads and changes the settings stored on the device, through the
-//! configuration protocol (docs/CONFIGURATION_PROTOCOL.md) over USB.
+//! configuration protocol (docs/CONFIGURATION_PROTOCOL.md) over USB, or over
+//! Bluetooth when no USB FootPedal is found.
 //!
 //! Every command returns plain-language errors meant to be shown and read
 //! aloud as-is. A lost connection is detected and retried on the next call.
@@ -8,15 +9,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use footpedal_core::actions;
 use footpedal_core::device::{self, Device, DeviceError};
 use footpedal_core::protocol::{Action, Config, Pedal, SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
+use tauri::Manager;
+
+/// After a Bluetooth search finds nothing, wait this long before searching again.
+const BLE_RETRY: Duration = Duration::from_secs(10);
+const BLE_SEARCH: Duration = Duration::from_secs(6);
 
 #[derive(Default)]
 struct AppState {
     device: Mutex<Option<Device>>,
+    last_ble_search: Mutex<Option<Instant>>,
 }
 
 /// One pedal as the UI sees it.
@@ -43,6 +51,8 @@ struct ConfigView {
 
 #[derive(Serialize)]
 struct Overview {
+    /// How the app reaches the FootPedal: "USB" or "Bluetooth".
+    link: String,
     port: String,
     firmware: String,
     protocol: u8,
@@ -138,15 +148,7 @@ fn plain_error(e: &anyhow::Error) -> String {
 fn with_device<T>(state: &AppState, f: impl FnOnce(&mut Device) -> anyhow::Result<T>) -> Result<T, String> {
     let mut guard = state.device.lock().map_err(|_| "Internal error: please restart the app.".to_string())?;
     if guard.is_none() {
-        let ports = device::find_ports();
-        let port = match ports.len() {
-            0 => return Err("No FootPedal is connected by USB. Connect it with a USB data cable and choose Check again.".into()),
-            1 => ports[0].clone(),
-            _ => return Err("More than one FootPedal is connected. Connect only the one you want to set up.".into()),
-        };
-        *guard = Some(Device::open(&port).map_err(|e| {
-            format!("The FootPedal was found but could not be opened ({e:#}). Close any other program using it and try again.")
-        })?);
+        *guard = Some(connect(state)?);
     }
     let dev = guard.as_mut().expect("connected above");
     match f(dev) {
@@ -154,11 +156,51 @@ fn with_device<T>(state: &AppState, f: impl FnOnce(&mut Device) -> anyhow::Resul
         Err(e) => {
             if e.downcast_ref::<DeviceError>().is_none() {
                 *guard = None; // lost or unresponsive: reconnect next time
-                return Err("The connection to the FootPedal was lost. Check the cable and choose Check again.".into());
+                return Err("The connection to the FootPedal was lost. It will reconnect when it is back.".into());
             }
             Err(plain_error(&e))
         }
     }
+}
+
+/// USB first (a cable always wins); otherwise Bluetooth, at most every 10 s.
+fn connect(state: &AppState) -> Result<Device, String> {
+    let ports = device::find_ports();
+    match ports.len() {
+        1 => {
+            return Device::open(&ports[0]).map_err(|e| {
+                format!("The FootPedal was found but could not be opened ({e:#}). Close any other program using it and try again.")
+            })
+        }
+        n if n > 1 => return Err("More than one FootPedal is connected by USB. Connect only the one you want to set up.".into()),
+        _ => {}
+    }
+    let mut last = state.last_ble_search.lock().map_err(|_| "Internal error: please restart the app.".to_string())?;
+    if last.is_some_and(|t| t.elapsed() < BLE_RETRY) {
+        return Err("No FootPedal found. Connect it with a USB data cable, or pair it over Bluetooth.".into());
+    }
+    *last = Some(Instant::now());
+    match footpedal_core::ble::BleLink::connect(BLE_SEARCH) {
+        Ok(link) => {
+            *last = None;
+            Ok(Device::with_link(Box::new(link), "Bluetooth"))
+        }
+        Err(e) => Err(format!("No FootPedal found by USB, and over Bluetooth: {e:#}.")),
+    }
+}
+
+/// Device work runs on a blocking thread, never on the window's main thread
+/// (a Bluetooth search can take seconds).
+async fn run<T: Send + 'static>(
+    app: tauri::AppHandle,
+    f: impl FnOnce(&AppState) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        f(&state)
+    })
+    .await
+    .map_err(|e| format!("Internal error: {e}"))?
 }
 
 fn config_view(dev: &mut Device) -> anyhow::Result<ConfigView> {
@@ -168,11 +210,12 @@ fn config_view(dev: &mut Device) -> anyhow::Result<ConfigView> {
 }
 
 #[tauri::command]
-fn overview(state: tauri::State<AppState>) -> Result<Overview, String> {
-    with_device(&state, |d| {
+async fn overview(app: tauri::AppHandle) -> Result<Overview, String> {
+    run(app, |state| with_device(state, |d| {
         let info = d.info()?;
         let s = d.status()?;
         Ok(Overview {
+            link: d.link_kind().into(),
             port: d.path.clone(),
             firmware: info.firmware,
             protocol: info.protocol,
@@ -192,16 +235,17 @@ fn overview(state: tauri::State<AppState>) -> Result<Overview, String> {
             pairing_seconds_left: s.pairing_seconds_left,
             test_mode: s.test_mode,
         })
-    })
+    }))
+    .await
 }
 
 #[tauri::command]
-fn get_config(state: tauri::State<AppState>) -> Result<ConfigView, String> {
-    with_device(&state, config_view)
+async fn get_config(app: tauri::AppHandle) -> Result<ConfigView, String> {
+    run(app, |state| with_device(state, config_view)).await
 }
 
 #[tauri::command]
-fn save_config(state: tauri::State<AppState>, pedals: Vec<PedalView>) -> Result<ConfigView, String> {
+async fn save_config(app: tauri::AppHandle, pedals: Vec<PedalView>) -> Result<ConfigView, String> {
     if pedals.len() != 3 {
         return Err("Internal error: expected three pedals.".into());
     }
@@ -210,7 +254,7 @@ fn save_config(state: tauri::State<AppState>, pedals: Vec<PedalView>) -> Result<
         parsed.push(from_view(p, i + 1)?);
     }
     let cfg = Config { schema_version: SCHEMA_VERSION, pedals: [parsed[0], parsed[1], parsed[2]] };
-    with_device(&state, |d| {
+    run(app, move |state| with_device(state, |d| {
         d.apply_config(&cfg)?;
         let view = config_view(d)?;
         let (back, _) = d.get_config()?;
@@ -218,39 +262,42 @@ fn save_config(state: tauri::State<AppState>, pedals: Vec<PedalView>) -> Result<
             anyhow::bail!("the FootPedal reports different settings after saving");
         }
         Ok(view)
-    })
+    }))
+    .await
 }
 
 #[tauri::command]
-fn pedal_state(state: tauri::State<AppState>) -> Result<Vec<bool>, String> {
-    with_device(&state, |d| {
+async fn pedal_state(app: tauri::AppHandle) -> Result<Vec<bool>, String> {
+    run(app, |state| with_device(state, |d| {
         let s = d.status()?;
         Ok((0..3).map(|i| s.pedals_pressed & (1 << i) != 0).collect())
-    })
+    }))
+    .await
 }
 
 #[tauri::command]
-fn reset_defaults(state: tauri::State<AppState>) -> Result<ConfigView, String> {
-    with_device(&state, |d| {
+async fn reset_defaults(app: tauri::AppHandle) -> Result<ConfigView, String> {
+    run(app, |state| with_device(state, |d| {
         d.reset_config()?;
         config_view(d)
-    })
+    }))
+    .await
 }
 
 #[tauri::command]
-fn clear_bluetooth_pairings(state: tauri::State<AppState>) -> Result<(), String> {
-    with_device(&state, |d| d.clear_bonds())
+async fn clear_bluetooth_pairings(app: tauri::AppHandle) -> Result<(), String> {
+    run(app, |state| with_device(state, |d| d.clear_bonds())).await
 }
 
 #[tauri::command]
-fn open_pairing_window(state: tauri::State<AppState>) -> Result<u16, String> {
-    with_device(&state, |d| d.open_pairing_window())
+async fn open_pairing_window(app: tauri::AppHandle) -> Result<u16, String> {
+    run(app, |state| with_device(state, |d| d.open_pairing_window())).await
 }
 
 /// Turn test mode on (or renew it) or off. Returns whether it is on now.
 #[tauri::command]
-fn set_test_mode(state: tauri::State<AppState>, on: bool) -> Result<bool, String> {
-    with_device(&state, |d| d.set_test_mode(on).map(|(now_on, _)| now_on))
+async fn set_test_mode(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
+    run(app, move |state| with_device(state, |d| d.set_test_mode(on).map(|(now_on, _)| now_on))).await
 }
 
 #[tauri::command]

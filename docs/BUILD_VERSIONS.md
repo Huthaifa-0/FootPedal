@@ -15,6 +15,8 @@ them pinned, and update this file when anything changes.
 | Rust (tools/footpedal-core, footpedal-cli) | rustc / cargo 1.100.0; crates `serialport` 4.10.1, `anyhow` 1.0 (builds `--offline`) |
 | Node / npm | 26.13.0 / 11.20.0 |
 | Configurator | Tauri 2.13.0 (crate) and `@tauri-apps/cli` 2.13.0, TypeScript 7.0.2; exact versions in `app/package-lock.json` and `app/src-tauri/Cargo.lock` |
+| Bluetooth (core feature `ble`, used by the configurator) | `btleplug` 0.13.5, `tokio` 1.54, `futures` 0.3, `uuid` 1.29 |
+| Fonts | `@fontsource/inter` and `@fontsource/roboto-mono` 5.3.0 (SIL OFL 1.1); the Latin 300/400/600 and 400 files are copied into `app/ui/fonts/` with their licences |
 
 ## Board support
 
