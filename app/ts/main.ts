@@ -1,5 +1,6 @@
-// FootPedal settings UI. Plain TypeScript over semantic HTML; talks to the
-// Rust backend through Tauri commands (window.__TAURI__ with withGlobalTauri).
+// FootPedal configurator UI (single screen, after Lea's Figma design).
+// Plain TypeScript over semantic HTML; talks to the Rust backend through
+// Tauri commands (window.__TAURI__ with withGlobalTauri). Classic script.
 
 interface PedalView {
   enabled: boolean;
@@ -14,12 +15,12 @@ interface PedalView {
 interface ConfigView { pedals: PedalView[]; saved_on_device: boolean; save_number: number; }
 interface Overview {
   port: string; firmware: string; protocol: number; transport: string; usb_connected: boolean;
-  bluetooth: string; settings: string; battery: number | null;
+  bluetooth: string; settings: string; battery: number | null; pairing_seconds_left: number;
 }
 interface KeyChoice { group: string; name: string; usage: number; }
 interface Catalog { keys: KeyChoice[]; modifiers: [string, number][]; }
+interface InputRecord { time: string; pedal: number; label: string; pressed: boolean; }
 
-// Classic script (no imports/exports), so this global declaration applies.
 interface Window {
   __TAURI__?: { core: { invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> } };
 }
@@ -36,65 +37,6 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   return el as T;
 };
 
-const PAGES: Record<string, string> = { device: "Device", pedals: "Pedals", test: "Test pedals", settings: "Settings" };
-const MOUSE = [["Left button", 0x01], ["Right button", 0x02], ["Middle button", 0x04], ["Back button", 0x08], ["Forward button", 0x10]] as const;
-const DIRECTIONS = [["Down", "v", -1], ["Up", "v", 1], ["Left", "h", -1], ["Right", "h", 1]] as const;
-
-let catalog: Catalog = { keys: [], modifiers: [] };
-let saved: PedalView[] | null = null;     // what the FootPedal has
-let currentPage = "device";
-let testTimer: number | undefined;
-let lastPressed: boolean[] = [false, false, false];
-
-// ---------------------------------------------------------------- navigation
-
-function showPage(page: string, moveFocus = true): void {
-  currentPage = page;
-  for (const id of Object.keys(PAGES)) $(`page-${id}`).hidden = id !== page;
-  document.querySelectorAll<HTMLButtonElement>("nav [data-page]").forEach((b) => {
-    if (b.dataset.page === page) b.setAttribute("aria-current", "page");
-    else b.removeAttribute("aria-current");
-  });
-  document.title = `${PAGES[page]} – FootPedal settings`;
-  if (moveFocus) $(`h-${page}`).focus();
-  if (page === "test") startTest(); else stopTest();
-  if (page === "device") void refreshOverview();
-  if (page === "pedals" && !saved) void loadConfig();
-}
-
-// ---------------------------------------------------------------- connection
-
-let lastConnectionText = "";
-function setConnection(text: string): void {
-  if (text === lastConnectionText) return;   // announce changes only
-  lastConnectionText = text;
-  $("connection-status").textContent = text;
-}
-
-async function refreshOverview(): Promise<void> {
-  try {
-    const o = await invoke<Overview>("overview");
-    $("device-problem").hidden = true;
-    $("device-facts").hidden = false;
-    $("fact-transport").textContent = o.transport === "None" ? "Not sending to a computer right now" : o.transport;
-    $("fact-usb").textContent = o.usb_connected ? "Connected" : "Not connected";
-    $("fact-bluetooth").textContent = o.bluetooth;
-    $("fact-settings").textContent = o.settings;
-    $("fact-battery").textContent = o.battery === null ? "Not reported by this FootPedal" : `${o.battery}%`;
-    $("fact-firmware").textContent = o.firmware;
-    $("settings-firmware").textContent = o.firmware;
-    $("settings-protocol").textContent = `Version ${o.protocol}`;
-    setConnection(`Connected by USB · firmware ${o.firmware}`);
-  } catch (e) {
-    $("device-facts").hidden = true;
-    $("device-problem").hidden = false;
-    $("device-problem-text").textContent = String(e);
-    setConnection("FootPedal not connected");
-  }
-}
-
-// ---------------------------------------------------------------- pedal editors
-
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   Object.assign(e, props);
@@ -102,115 +44,60 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
   return e;
 }
 
-function labelled(id: string, label: string, control: HTMLElement): HTMLElement {
-  control.id = id;
-  return el("div", { className: "field" }, el("label", { htmlFor: id, textContent: label }), control);
+const MOUSE: [string, string, number][] = [["Left button", "Left click", 0x01], ["Right button", "Right click", 0x02], ["Middle button", "Middle click", 0x04], ["Back button", "Back", 0x08], ["Forward button", "Forward", 0x10]];
+const DIRECTIONS: [string, "v" | "h", number, string][] = [["Down", "v", -1, "↓"], ["Up", "v", 1, "↑"], ["Left", "h", -1, "←"], ["Right", "h", 1, "→"]];
+const SHORT_MODS: [number, string][] = [[0x01, "Ctrl"], [0x02, "Shift"], [0x04, "Alt"], [0x08, "Cmd"], [0x10, "R-Ctrl"], [0x20, "R-Shift"], [0x40, "R-Alt"], [0x80, "R-Cmd"]];
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+let catalog: Catalog = { keys: [], modifiers: [] };
+let saved: PedalView[] | null = null;   // what the FootPedal has
+let draft: PedalView[] | null = null;   // what the editor shows (Apply changes it; Save sends it)
+let pressed: boolean[] = [false, false, false];
+let editing: number | null = null;      // pedal index open in the assign dialog
+let connected = false;
+let inputLog: InputRecord[] = [];
+
+// ---------------------------------------------------------------- labels
+
+function keyName(usage: number): string {
+  return catalog.keys.find((k) => k.usage === usage)?.name ?? `0x${usage.toString(16).toUpperCase()}`;
 }
 
-function buildEditor(n: number): HTMLElement {
-  const p = `p${n}`;
-  const fs = el("fieldset", { id: `${p}-fieldset` });
-  fs.append(el("legend", { textContent: `Pedal ${n}` }));
-  fs.append(el("p", { className: "current", id: `${p}-current` }));
-
-  const enabled = el("input", { type: "checkbox", id: `${p}-enabled` });
-  fs.append(el("div", { className: "check" }, enabled, el("label", { htmlFor: `${p}-enabled`, textContent: `Pedal ${n} is on` })));
-
-  const kind = el("select");
-  for (const [v, t] of [["key", "Press a key or shortcut"], ["mouse", "Press a mouse button"], ["scroll", "Scroll"], ["none", "Nothing"]]) {
-    kind.append(el("option", { value: v, textContent: t }));
-  }
-  fs.append(labelled(`${p}-kind`, `What pedal ${n} does`, kind));
-
-  // Keyboard
-  const keyGroup = el("fieldset", { id: `${p}-keygroup` });
-  keyGroup.append(el("legend", { textContent: "Keys to hold down" }));
-  const mods = el("div", { className: "modifiers" });
-  for (const [name, bit] of catalog.modifiers) {
-    const id = `${p}-mod-${bit}`;
-    mods.append(el("div", { className: "check" }, el("input", { type: "checkbox", id, value: String(bit) }), el("label", { htmlFor: id, textContent: name })));
-  }
-  keyGroup.append(mods);
-  const key = el("select");
-  key.append(el("option", { value: "0", textContent: "No other key (only the keys ticked above)" }));
-  let group: HTMLOptGroupElement | null = null;
-  for (const k of catalog.keys) {
-    if (!group || group.label !== k.group) {
-      group = el("optgroup", { label: k.group });
-      key.append(group);
+/** Short label for the key chip, e.g. "Ctrl", "Ctrl+C", "Left click", "Scroll ↓3". */
+function chipLabel(v: PedalView): string {
+  switch (v.kind) {
+    case "key": {
+      const parts = SHORT_MODS.filter(([b]) => v.modifiers & b).map(([, n]) => n);
+      if (v.key) parts.push(keyName(v.key));
+      return parts.join("+") || "—";
     }
-    group.append(el("option", { value: String(k.usage), textContent: k.name }));
+    case "mouse": return MOUSE.find(([, , b]) => b === v.button)?.[1] ?? "Mouse";
+    case "scroll": {
+      const amount = v.vertical || v.horizontal;
+      const d = DIRECTIONS.find(([, axis, sign]) => (axis === "v" ? v.vertical : v.horizontal) * sign > 0) ?? DIRECTIONS[0];
+      return `Scroll ${d[3]}${Math.abs(amount)}`;
+    }
+    case "none": return "None";
+    default: return "Unknown";
   }
-  keyGroup.append(labelled(`${p}-key`, "Key", key));
-  const rec = el("button", { type: "button", id: `${p}-record`, textContent: "Record a shortcut instead" });
-  keyGroup.append(el("div", { className: "actions" }, rec));
-  keyGroup.append(el("p", { className: "hint", id: `${p}-record-hint`, textContent: "Recording is optional. Shortcuts the computer keeps for itself, such as Cmd+Q or Alt+Tab, must be chosen from the lists." }));
-  fs.append(keyGroup);
-
-  // Mouse
-  const mouse = el("select");
-  for (const [t, v] of MOUSE) mouse.append(el("option", { value: String(v), textContent: t }));
-  const mouseWrap = labelled(`${p}-mouse`, "Mouse button", mouse);
-  mouseWrap.id = `${p}-mousegroup`;
-  fs.append(mouseWrap);
-
-  // Scroll
-  const scrollGroup = el("fieldset", { id: `${p}-scrollgroup` });
-  scrollGroup.append(el("legend", { textContent: "Scrolling" }));
-  const dir = el("select");
-  for (const [t] of DIRECTIONS) dir.append(el("option", { value: t, textContent: t }));
-  const amount = el("select");
-  for (let i = 1; i <= 10; i++) amount.append(el("option", { value: String(i), textContent: `${i} ${i === 1 ? "step" : "steps"}` }));
-  scrollGroup.append(labelled(`${p}-dir`, "Direction", dir), labelled(`${p}-amount`, "Amount each time the pedal is pressed", amount));
-  fs.append(scrollGroup);
-
-  fs.append(el("p", { className: "error-text", id: `${p}-error`, hidden: true }));
-
-  kind.addEventListener("change", () => { syncVisibility(n); markDirty(); });
-  fs.addEventListener("change", markDirty);
-  rec.addEventListener("click", () => startRecording(n));
-  return fs;
 }
 
-function syncVisibility(n: number): void {
-  const kind = $<HTMLSelectElement>(`p${n}-kind`).value;
-  $(`p${n}-keygroup`).hidden = kind !== "key";
-  $(`p${n}-mousegroup`).hidden = kind !== "mouse";
-  $(`p${n}-scrollgroup`).hidden = kind !== "scroll";
-}
-
-function fillEditor(n: number, v: PedalView): void {
-  const p = `p${n}`;
-  $(`${p}-current`).textContent = `Saved on the FootPedal: ${v.description}${v.enabled ? "" : " (turned off)"}`;
-  $<HTMLInputElement>(`${p}-enabled`).checked = v.enabled;
-  $<HTMLSelectElement>(`${p}-kind`).value = v.kind === "unknown" ? "none" : v.kind;
-  for (const [, bit] of catalog.modifiers) $<HTMLInputElement>(`${p}-mod-${bit}`).checked = (v.modifiers & bit) !== 0;
-  $<HTMLSelectElement>(`${p}-key`).value = String(v.key);
-  $<HTMLSelectElement>(`${p}-mouse`).value = String(v.button || 1);
-  const d = DIRECTIONS.find(([, axis, sign]) => (axis === "v" ? v.vertical : v.horizontal) * sign > 0) ?? DIRECTIONS[0];
-  $<HTMLSelectElement>(`${p}-dir`).value = d[0];
-  $<HTMLSelectElement>(`${p}-amount`).value = String(Math.max(1, Math.abs(v.vertical || v.horizontal || 1)));
-  syncVisibility(n);
-  clearError(n);
-}
-
-function readEditor(n: number): PedalView {
-  const p = `p${n}`;
-  const kind = $<HTMLSelectElement>(`${p}-kind`).value as PedalView["kind"];
-  let modifiers = 0;
-  for (const [, bit] of catalog.modifiers) if ($<HTMLInputElement>(`${p}-mod-${bit}`).checked) modifiers |= bit;
-  const [, axis, sign] = DIRECTIONS.find(([t]) => t === $<HTMLSelectElement>(`${p}-dir`).value) ?? DIRECTIONS[0];
-  const amount = Number($<HTMLSelectElement>(`${p}-amount`).value) * sign;
-  return {
-    enabled: $<HTMLInputElement>(`${p}-enabled`).checked,
-    kind,
-    modifiers: kind === "key" ? modifiers : 0,
-    key: kind === "key" ? Number($<HTMLSelectElement>(`${p}-key`).value) : 0,
-    button: kind === "mouse" ? Number($<HTMLSelectElement>(`${p}-mouse`).value) : 0,
-    vertical: kind === "scroll" && axis === "v" ? amount : 0,
-    horizontal: kind === "scroll" && axis === "h" ? amount : 0,
-    description: "",
-  };
+/** Spoken/long description, e.g. "Ctrl + C", "scroll down 3 steps". */
+function longLabel(v: PedalView): string {
+  switch (v.kind) {
+    case "key": {
+      const mods = catalog.modifiers.filter(([, b]) => v.modifiers & b).map(([n]) => n);
+      return [...mods, ...(v.key ? [keyName(v.key)] : [])].join(" + ");
+    }
+    case "mouse": return (MOUSE.find(([, , b]) => b === v.button)?.[0] ?? "mouse button").toLowerCase();
+    case "scroll": {
+      const d = DIRECTIONS.find(([, axis, sign]) => (axis === "v" ? v.vertical : v.horizontal) * sign > 0) ?? DIRECTIONS[0];
+      const n = Math.abs(v.vertical || v.horizontal);
+      return `scroll ${d[0].toLowerCase()} ${n} ${n === 1 ? "step" : "steps"}`;
+    }
+    case "none": return "nothing";
+    default: return "an unknown action";
+  }
 }
 
 function same(a: PedalView, b: PedalView): boolean {
@@ -220,92 +107,281 @@ function same(a: PedalView, b: PedalView): boolean {
   if (a.kind === "scroll") return a.vertical === b.vertical && a.horizontal === b.horizontal;
   return true;
 }
+const clone = (p: PedalView[]) => p.map((v) => ({ ...v }));
+const isDirty = () => !!saved && !!draft && draft.some((v, i) => !same(v, saved![i]));
 
-function isDirty(): boolean {
-  if (!saved) return false;
-  return [1, 2, 3].some((n) => !same(readEditor(n), saved![n - 1]));
-}
-
-function markDirty(): void {
-  $("unsaved-notice").hidden = !isDirty();
-}
-
-function setError(n: number, text: string, control: string): void {
-  const err = $(`p${n}-error`);
-  err.textContent = text;
-  err.hidden = false;
-  const c = $(`p${n}-${control}`);
-  c.setAttribute("aria-invalid", "true");
-  c.setAttribute("aria-describedby", `p${n}-error`);
-}
-
-function clearError(n: number): void {
-  $(`p${n}-error`).hidden = true;
-  for (const c of ["kind", "key"]) {
-    $(`p${n}-${c}`).removeAttribute("aria-invalid");
-    $(`p${n}-${c}`).removeAttribute("aria-describedby");
-  }
-}
+// ---------------------------------------------------------------- messages
 
 function setMessage(id: string, text: string, isError = false): void {
   const m = $(id);
   m.textContent = text;
   m.classList.toggle("error", isError);
 }
+function announce(text: string): void {
+  const live = $("live-announce");
+  live.textContent = "";
+  window.setTimeout(() => { live.textContent = text; }, 30);
+}
+
+// ---------------------------------------------------------------- rendering
+
+function renderAssignments(): void {
+  const list = $("assignments");
+  list.replaceChildren();
+  (draft ?? []).forEach((v, i) => {
+    const n = i + 1;
+    const changed = !!saved && !same(v, saved[i]);
+    const li = el("li", { className: "assignment", id: `row-${n}` });
+    li.classList.toggle("held", pressed[i] && v.enabled);
+    li.classList.toggle("selected", editing === i);
+    li.classList.toggle("disabled", !v.enabled);
+    const button = el("button", { type: "button", className: "assignment-button", id: `row-${n}-button` });
+    button.append(
+      el("span", { className: "assignment-name", textContent: `Pedal ${pad2(n)}` }),
+      el("span", {
+        className: `assignment-tag${v.enabled ? "" : " off"}`,
+        textContent: !v.enabled ? "Off" : pressed[i] ? "Held" : "",
+      }),
+      el("span", { className: "chip", textContent: chipLabel(v) }),
+      el("span", { className: "visually-hidden", textContent: `${v.enabled ? `: ${longLabel(v)}` : ": turned off"}${changed ? " (changed, not saved)" : ""}. Change` }),
+    );
+    // The chip already shows the short label; hide it from screen readers in favour of the long one.
+    button.querySelector(".chip")!.setAttribute("aria-hidden", "true");
+    button.addEventListener("click", () => openAssign(i));
+    li.append(button);
+    list.append(li);
+  });
+  renderDevice();
+  renderActions();
+}
+
+function renderDevice(): void {
+  const held: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const m = $(`marker-${i + 1}`);
+    const isHeld = pressed[i] && !!draft && draft[i].enabled;
+    if (isHeld) held.push(i);
+    m.classList.toggle("held", isHeld);
+    m.classList.toggle("selected", editing === i);
+  }
+  const caption = $("device-caption");
+  if (held.length && draft) {
+    caption.textContent = `${held.map((i) => pad2(i + 1)).join(" + ")} · ${held.map((i) => chipLabel(draft![i])).join(" + ")} held`;
+    caption.classList.add("live");
+  } else {
+    caption.textContent = editing !== null ? `Pedal ${pad2(editing + 1)}` : connected ? "No pedal pressed" : "FootPedal not connected";
+    caption.classList.remove("live");
+  }
+}
+
+function renderActions(): void {
+  const dirty = isDirty();
+  $("undo-button").setAttribute("aria-disabled", String(!dirty));
+  $("save-button").setAttribute("aria-disabled", String(!dirty || !connected));
+}
+
+function renderHistory(): void {
+  const list = $("history-list");
+  list.replaceChildren();
+  $("history-empty").hidden = inputLog.length > 0;
+  list.hidden = inputLog.length === 0;
+  for (const r of inputLog) {
+    const li = el("li", { className: "record" });
+    li.append(
+      el("span", { className: "record-time", textContent: r.time }),
+      el("span", { className: "record-pedal", textContent: pad2(r.pedal) }),
+      el("span", { className: "record-key", textContent: r.label }),
+      el("span", { className: `record-event ${r.pressed ? "pressed" : "released"}`, textContent: r.pressed ? "↓ Pressed" : "↑ Released" }),
+    );
+    list.append(li);
+  }
+}
+
+// ---------------------------------------------------------------- connection and polling
+
+function setConnection(online: boolean, text: string): void {
+  const p = $("connection-text").parentElement!;
+  p.classList.toggle("offline", !online);
+  ($<HTMLImageElement>("status-light")).src = online ? "assets/status-light-on.svg" : "assets/status-light-off.svg";
+  if ($("connection-text").textContent !== text) $("connection-text").textContent = text;
+}
+
+async function refreshOverview(): Promise<boolean> {
+  try {
+    const o = await invoke<Overview>("overview");
+    connected = true;
+    const via = o.transport === "USB cable" ? "Connected by USB" : o.transport === "Bluetooth" ? "Connected by Bluetooth" : "Connected";
+    setConnection(true, via);
+    $("fact-transport").textContent = o.transport === "None" ? "Not sending to a computer right now" : o.transport;
+    $("fact-bluetooth").textContent = o.pairing_seconds_left > 0 ? `${o.bluetooth} · pairing open for ${o.pairing_seconds_left} s` : o.bluetooth;
+    $("fact-settings").textContent = o.settings;
+    $("fact-battery").textContent = o.battery === null ? "Not reported by this FootPedal" : `${o.battery}%`;
+    $("fact-firmware").textContent = o.firmware;
+    return true;
+  } catch (e) {
+    connected = false;
+    setConnection(false, "Offline");
+    setMessage("message", String(e), true);
+    return false;
+  }
+}
 
 async function loadConfig(): Promise<void> {
-  setMessage("pedals-message", "Reading the pedal settings from the FootPedal…");
   try {
     const c = await invoke<ConfigView>("get_config");
-    saved = c.pedals;
-    c.pedals.forEach((v, i) => fillEditor(i + 1, v));
-    markDirty();
-    setMessage("pedals-message", "");
+    saved = clone(c.pedals);
+    draft = clone(c.pedals);
+    setMessage("message", "");
   } catch (e) {
-    setMessage("pedals-message", String(e), true);
+    setMessage("message", String(e), true);
   }
+  renderAssignments();
 }
 
-async function save(ev: Event): Promise<void> {
-  ev.preventDefault();
-  const pedals = [1, 2, 3].map(readEditor);
-  let firstBad: HTMLElement | null = null;
-  pedals.forEach((v, i) => {
-    clearError(i + 1);
-    if (v.kind === "key" && v.key === 0 && v.modifiers === 0) {
-      setError(i + 1, `Pedal ${i + 1}: choose a key, or tick at least one of the keys to hold down.`, "key");
-      firstBad ??= $(`p${i + 1}-key`);
+async function connect(): Promise<void> {
+  if (await refreshOverview()) await loadConfig();
+  else renderAssignments();
+}
+
+function now(): string {
+  const d = new Date();
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+async function poll(): Promise<void> {
+  let delay = 150;
+  try {
+    const next = await invoke<boolean[]>("pedal_state");
+    if (!connected) await connect();
+    next.forEach((on, i) => {
+      if (on === pressed[i]) return;
+      const label = saved ? chipLabel(saved[i]) : "—";
+      inputLog.unshift({ time: now(), pedal: i + 1, label, pressed: on });
+      inputLog = inputLog.slice(0, 20);
+      announce(`Pedal ${i + 1} ${on ? "pressed" : "released"}${saved ? `: ${longLabel(saved[i])}` : ""}`);
+    });
+    const changed = next.some((on, i) => on !== pressed[i]);
+    pressed = next;
+    if (changed) { renderAssignments(); renderHistory(); }
+  } catch {
+    if (connected) {
+      connected = false;
+      pressed = [false, false, false];
+      setConnection(false, "Offline");
+      setMessage("message", "The FootPedal was disconnected. Connect it with a USB data cable.", true);
+      renderAssignments();
     }
-  });
-  if (firstBad) {
-    setMessage("pedals-message", "Not saved. Please fix the problem shown below the pedal.", true);
-    (firstBad as HTMLElement).focus();
+    delay = 1500;
+  }
+  window.setTimeout(() => void poll(), delay);
+}
+
+// ---------------------------------------------------------------- assign dialog
+
+function fillSelects(): void {
+  const key = $<HTMLSelectElement>("assign-key");
+  key.replaceChildren(el("option", { value: "0", textContent: "None (only the keys ticked below)" }));
+  let group: HTMLOptGroupElement | null = null;
+  for (const k of catalog.keys) {
+    if (!group || group.label !== k.group) { group = el("optgroup", { label: k.group }); key.append(group); }
+    group.append(el("option", { value: String(k.usage), textContent: k.name }));
+  }
+  const mods = $("assign-mods");
+  mods.replaceChildren();
+  for (const [name, bit] of catalog.modifiers) {
+    const id = `assign-mod-${bit}`;
+    mods.append(el("div", { className: "check" }, el("input", { type: "checkbox", id, value: String(bit) }), el("label", { htmlFor: id, textContent: name })));
+  }
+  const mouse = $<HTMLSelectElement>("assign-mouse");
+  for (const [t, , v] of MOUSE) mouse.append(el("option", { value: String(v), textContent: t }));
+  const dir = $<HTMLSelectElement>("assign-dir");
+  for (const [t] of DIRECTIONS) dir.append(el("option", { value: t, textContent: t }));
+  const amount = $<HTMLSelectElement>("assign-amount");
+  for (let i = 1; i <= 10; i++) amount.append(el("option", { value: String(i), textContent: `${i} ${i === 1 ? "step" : "steps"}` }));
+}
+
+function syncAssignVisibility(): void {
+  const kind = $<HTMLSelectElement>("assign-kind").value;
+  $("assign-keygroup").hidden = kind !== "key";
+  $("assign-mousegroup").hidden = kind !== "mouse";
+  $("assign-scrollgroup").hidden = kind !== "scroll";
+}
+
+function openAssign(i: number): void {
+  if (!draft) return;
+  editing = i;
+  const v = draft[i];
+  $("assign-title").textContent = `Pedal ${pad2(i + 1)}`;
+  $<HTMLSelectElement>("assign-kind").value = v.kind === "unknown" ? "none" : v.kind;
+  $<HTMLSelectElement>("assign-key").value = String(v.key);
+  for (const [, bit] of catalog.modifiers) $<HTMLInputElement>(`assign-mod-${bit}`).checked = (v.modifiers & bit) !== 0;
+  $<HTMLSelectElement>("assign-mouse").value = String(v.button || 1);
+  const d = DIRECTIONS.find(([, axis, sign]) => (axis === "v" ? v.vertical : v.horizontal) * sign > 0) ?? DIRECTIONS[0];
+  $<HTMLSelectElement>("assign-dir").value = d[0];
+  $<HTMLSelectElement>("assign-amount").value = String(Math.max(1, Math.abs(v.vertical || v.horizontal || 1)));
+  $<HTMLInputElement>("assign-enabled").checked = v.enabled;
+  clearAssignError();
+  syncAssignVisibility();
+  renderAssignments();
+  $<HTMLDialogElement>("assign-dialog").showModal();
+  $("assign-kind").focus();
+}
+
+function readAssign(): PedalView {
+  const kind = $<HTMLSelectElement>("assign-kind").value as PedalView["kind"];
+  let modifiers = 0;
+  for (const [, bit] of catalog.modifiers) if ($<HTMLInputElement>(`assign-mod-${bit}`).checked) modifiers |= bit;
+  const [, axis, sign] = DIRECTIONS.find(([t]) => t === $<HTMLSelectElement>("assign-dir").value) ?? DIRECTIONS[0];
+  const amount = Number($<HTMLSelectElement>("assign-amount").value) * sign;
+  return {
+    enabled: $<HTMLInputElement>("assign-enabled").checked,
+    kind,
+    modifiers: kind === "key" ? modifiers : 0,
+    key: kind === "key" ? Number($<HTMLSelectElement>("assign-key").value) : 0,
+    button: kind === "mouse" ? Number($<HTMLSelectElement>("assign-mouse").value) : 0,
+    vertical: kind === "scroll" && axis === "v" ? amount : 0,
+    horizontal: kind === "scroll" && axis === "h" ? amount : 0,
+    description: "",
+  };
+}
+
+function clearAssignError(): void {
+  $("assign-error").hidden = true;
+  $("assign-key").removeAttribute("aria-invalid");
+  $("assign-key").removeAttribute("aria-describedby");
+}
+
+function closeAssign(): void {
+  const i = editing;
+  stopRecording(null);
+  $<HTMLDialogElement>("assign-dialog").close();
+  editing = null;
+  renderAssignments();
+  if (i !== null) $(`row-${i + 1}-button`).focus();   // back to the pedal that was edited
+}
+
+function applyAssign(ev: Event): void {
+  ev.preventDefault();
+  if (editing === null || !draft) return;
+  const v = readAssign();
+  if (v.kind === "key" && v.key === 0 && v.modifiers === 0) {
+    const err = $("assign-error");
+    err.textContent = "Choose a key, or tick at least one key to hold down.";
+    err.hidden = false;
+    $("assign-key").setAttribute("aria-invalid", "true");
+    $("assign-key").setAttribute("aria-describedby", "assign-error");
+    $("assign-key").focus();
     return;
   }
-  const button = $<HTMLButtonElement>("pedals-save");
-  button.disabled = true;
-  setMessage("pedals-message", "Saving to the FootPedal…");
-  try {
-    const c = await invoke<ConfigView>("save_config", { pedals });
-    saved = c.pedals;
-    c.pedals.forEach((v, i) => fillEditor(i + 1, v));
-    markDirty();
-    setMessage("pedals-message", "Saved. The FootPedal uses the new settings now, and keeps them when unplugged.");
-  } catch (e) {
-    setMessage("pedals-message", `Not saved. ${String(e)} Your previous settings are still on the FootPedal.`, true);
-  } finally {
-    button.disabled = false;
-  }
+  const i = editing;
+  draft[i] = v;
+  closeAssign();
+  setMessage("message", isDirty()
+    ? `Pedal ${i + 1} is now ${v.enabled ? longLabel(v) : "off"}. Choose Save to keep it on the FootPedal.`
+    : `Pedal ${i + 1} is unchanged.`);
 }
 
-function undo(): void {
-  if (!saved) return;
-  saved.forEach((v, i) => fillEditor(i + 1, v));
-  markDirty();
-  setMessage("pedals-message", "Changes undone. The editor shows what is saved on the FootPedal.");
-}
-
-// ---------------------------------------------------------------- shortcut recording
+// ---------------------------------------------------------------- shortcut recording (inside the assign dialog)
 
 const CODE_NAMES: Record<string, string> = {
   Enter: "ENTER", Backspace: "BACKSPACE", Tab: "TAB", Space: "SPACE", Minus: "MINUS", Equal: "EQUAL",
@@ -315,7 +391,6 @@ const CODE_NAMES: Record<string, string> = {
   PageUp: "PAGEUP", Delete: "DELETE", End: "END", PageDown: "PAGEDOWN",
   ArrowRight: "RIGHT", ArrowLeft: "LEFT", ArrowDown: "DOWN", ArrowUp: "UP",
 };
-
 function usageForCode(code: string): number | undefined {
   let name: string | undefined;
   if (/^Key[A-Z]$/.test(code)) name = code.slice(3);
@@ -325,75 +400,66 @@ function usageForCode(code: string): number | undefined {
   return catalog.keys.find((k) => k.name === name)?.usage;
 }
 
-let recording: number | null = null;
-function startRecording(n: number): void {
-  recording = n;
-  const b = $<HTMLButtonElement>(`p${n}-record`);
-  b.textContent = "Recording… press the shortcut now (Escape cancels)";
+let recording = false;
+function startRecording(): void {
+  recording = true;
+  const b = $("assign-record");
+  b.textContent = "Recording… press the shortcut (Escape cancels)";
   b.setAttribute("aria-pressed", "true");
-  setMessage("pedals-message", `Recording for pedal ${n}. Press the keys of the shortcut together, or Escape to cancel.`);
+  announce("Recording. Press the keys of the shortcut together, or Escape to cancel.");
 }
-
-function stopRecording(text: string): void {
-  if (recording === null) return;
-  const b = $<HTMLButtonElement>(`p${recording}-record`);
+function stopRecording(text: string | null): void {
+  if (!recording) return;
+  recording = false;
+  const b = $("assign-record");
   b.textContent = "Record a shortcut instead";
   b.removeAttribute("aria-pressed");
-  recording = null;
-  setMessage("pedals-message", text);
+  if (text) announce(text);
 }
 
 document.addEventListener("keydown", (e) => {
-  if (recording === null) return;
+  if (!recording) return;
   e.preventDefault();
   e.stopPropagation();
-  if (e.code === "Escape") return stopRecording("Recording cancelled. Nothing changed.");
+  if (e.code === "Escape") return stopRecording("Recording cancelled.");
   if (["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight"].includes(e.code)) return;
   const usage = usageForCode(e.code);
-  const n = recording;
   if (usage === undefined) return stopRecording("That key can't be used. Choose a key from the list instead.");
-  $<HTMLSelectElement>(`p${n}-kind`).value = "key";
+  $<HTMLSelectElement>("assign-kind").value = "key";
   const mods: [boolean, number][] = [[e.ctrlKey, 0x01], [e.shiftKey, 0x02], [e.altKey, 0x04], [e.metaKey, 0x08]];
-  for (const [on, bit] of mods) $<HTMLInputElement>(`p${n}-mod-${bit}`).checked = on;
-  $<HTMLSelectElement>(`p${n}-key`).value = String(usage);
-  syncVisibility(n);
-  markDirty();
+  for (const [on, bit] of mods) $<HTMLInputElement>(`assign-mod-${bit}`).checked = on;
+  $<HTMLSelectElement>("assign-key").value = String(usage);
+  syncAssignVisibility();
   const names = mods.filter(([on]) => on).map(([, bit]) => catalog.modifiers.find(([, b]) => b === bit)?.[0]);
-  const keyName = catalog.keys.find((k) => k.usage === usage)?.name;
-  stopRecording(`Recorded for pedal ${n}: ${[...names, keyName].join(" + ")}. Choose Save to device to keep it.`);
-  $(`p${n}-record`).focus();
+  stopRecording(`Recorded ${[...names, keyName(usage)].join(" + ")}. Choose Apply to use it.`);
+  $("assign-record").focus();
 }, true);
 
-// ---------------------------------------------------------------- pedal test
+// ---------------------------------------------------------------- save, undo, reset
 
-function startTest(): void {
-  stopTest();
-  const tick = async () => {
-    try {
-      const pressed = await invoke<boolean[]>("pedal_state");
-      setMessage("test-message", "");
-      pressed.forEach((on, i) => {
-        if (on === lastPressed[i]) return;
-        const li = $(`state-${i + 1}`);
-        li.classList.toggle("pressed", on);
-        li.querySelector("strong")!.textContent = on ? "Pressed" : "Released";
-        $("test-announce").textContent = `Pedal ${i + 1} ${on ? "pressed" : "released"}`;
-      });
-      lastPressed = pressed;
-    } catch (e) {
-      setMessage("test-message", String(e), true);
-    }
-    if (currentPage === "test") testTimer = window.setTimeout(tick, 150);
-  };
-  void tick();
+async function save(): Promise<void> {
+  if (!isDirty() || !draft) return;
+  if (!connected) return setMessage("message", "Not saved: the FootPedal is not connected.", true);
+  const button = $("save-button");
+  button.setAttribute("aria-disabled", "true");
+  setMessage("message", "Saving to the FootPedal…");
+  try {
+    const c = await invoke<ConfigView>("save_config", { pedals: draft });
+    saved = clone(c.pedals);
+    draft = clone(c.pedals);
+    setMessage("message", "Saved. The FootPedal uses the new settings now, and keeps them when unplugged.");
+  } catch (e) {
+    setMessage("message", `Not saved. ${String(e)} Your previous settings are still on the FootPedal.`, true);
+  }
+  renderAssignments();
 }
 
-function stopTest(): void {
-  if (testTimer !== undefined) window.clearTimeout(testTimer);
-  testTimer = undefined;
+function undo(): void {
+  if (!isDirty() || !saved) return;
+  draft = clone(saved);
+  renderAssignments();
+  setMessage("message", "Changes undone. The pedals show what is saved on the FootPedal.");
 }
-
-// ---------------------------------------------------------------- settings
 
 function confirmAction(title: string, text: string, ok: string): Promise<boolean> {
   const dlg = $<HTMLDialogElement>("confirm-dialog");
@@ -404,35 +470,59 @@ function confirmAction(title: string, text: string, ok: string): Promise<boolean
     const done = (v: boolean) => { dlg.close(); resolve(v); };
     $("confirm-ok").onclick = () => done(true);
     $("confirm-cancel").onclick = () => done(false);
-    dlg.oncancel = (e) => { e.preventDefault(); done(false); };   // Escape
+    dlg.oncancel = (e) => { e.preventDefault(); done(false); };
     dlg.showModal();
     $("confirm-cancel").focus();   // the safe choice has focus first
   });
 }
 
-async function resetDefaults(): Promise<void> {
-  const invoker = $("reset-button");
+async function reset(): Promise<void> {
   const ok = await confirmAction("Restore the default pedal actions?",
-    "All three pedals go back to: pedal 1 Shift, pedal 2 Ctrl, pedal 3 Alt (Option). Your current pedal settings will be replaced. Bluetooth pairings are not affected.",
+    "All three pedals go back to: pedal 1 Shift, pedal 2 Ctrl, pedal 3 Alt (Option). This replaces what is saved on the FootPedal now. Bluetooth pairings are not affected.",
     "Restore defaults");
-  invoker.focus();
-  if (!ok) return setMessage("settings-message", "Nothing changed.");
+  $("reset-button").focus();
+  if (!ok) return setMessage("message", "Nothing changed.");
   try {
     const c = await invoke<ConfigView>("reset_defaults");
-    saved = c.pedals;
-    c.pedals.forEach((v, i) => fillEditor(i + 1, v));
-    setMessage("settings-message", "The default pedal actions are restored on the FootPedal.");
+    saved = clone(c.pedals);
+    draft = clone(c.pedals);
+    setMessage("message", "The default pedal actions are restored on the FootPedal.");
   } catch (e) {
-    setMessage("settings-message", `Nothing changed. ${String(e)}`, true);
+    setMessage("message", `Nothing changed. ${String(e)}`, true);
+  }
+  renderAssignments();
+}
+
+// ---------------------------------------------------------------- settings dialog
+
+async function openSettings(): Promise<void> {
+  setMessage("settings-message", "");
+  $<HTMLDialogElement>("settings-dialog").showModal();
+  $("settings-title").setAttribute("tabindex", "-1");
+  $("settings-title").focus();
+  await refreshOverview();
+}
+
+function closeSettings(): void {
+  $<HTMLDialogElement>("settings-dialog").close();
+  $("settings-open").focus();
+}
+
+async function pair(): Promise<void> {
+  try {
+    const secs = await invoke<number>("open_pairing_window");
+    setMessage("settings-message", `Pairing is open for ${Math.round(secs / 60)} minutes. On the new computer, open Bluetooth settings and connect to "FootPedal".`);
+    void refreshOverview();
+  } catch (e) {
+    setMessage("settings-message", String(e), true);
   }
 }
 
-async function clearPairings(): Promise<void> {
-  const invoker = $("bonds-button");
+async function forgetComputers(): Promise<void> {
   const ok = await confirmAction("Forget all Bluetooth computers?",
     "The FootPedal will forget every computer it is paired with over Bluetooth. To use Bluetooth again, remove \"FootPedal\" from each computer's Bluetooth settings and pair it again. Pedal settings are not affected.",
-    "Forget Bluetooth computers");
-  invoker.focus();
+    "Forget computers");
+  $("bonds-button").focus();
   if (!ok) return setMessage("settings-message", "Nothing changed.");
   try {
     await invoke("clear_bluetooth_pairings");
@@ -449,7 +539,7 @@ function applyPrefs(): void {
   root.classList.remove("size-125", "size-150");
   if (size !== "100") root.classList.add(`size-${size}`);
   root.classList.toggle("high-contrast", contrast);
-  ($<HTMLInputElement>(`size-${size}`)).checked = true;
+  $<HTMLInputElement>(`size-${size}`).checked = true;
   $<HTMLInputElement>("pref-contrast").checked = contrast;
 }
 
@@ -464,23 +554,37 @@ async function start(): Promise<void> {
     applyPrefs();
   });
 
-  document.querySelectorAll<HTMLButtonElement>("nav [data-page]").forEach((b) =>
-    b.addEventListener("click", () => showPage(b.dataset.page!)));
-  $("device-refresh").addEventListener("click", () => void refreshOverview().then(() => setConnection(lastConnectionText)));
-  $("device-to-pedals").addEventListener("click", () => showPage("pedals"));
-  $("pedals-form").addEventListener("submit", (e) => void save(e));
-  $("pedals-undo").addEventListener("click", undo);
-  $("reset-button").addEventListener("click", () => void resetDefaults());
-  $("bonds-button").addEventListener("click", () => void clearPairings());
+  $("assign-kind").addEventListener("change", syncAssignVisibility);
+  $("assign-form").addEventListener("submit", applyAssign);
+  $("assign-cancel").addEventListener("click", closeAssign);
+  $("assign-dialog").addEventListener("cancel", (e) => { e.preventDefault(); if (!recording) closeAssign(); });
+  $("assign-record").addEventListener("click", startRecording);
+
+  $("save-button").addEventListener("click", () => void save());
+  $("undo-button").addEventListener("click", undo);
+  $("reset-button").addEventListener("click", () => void reset());
+  $("history-clear").addEventListener("click", () => {
+    inputLog = [];
+    renderHistory();
+    announce("Recent input cleared.");
+    $("history-clear").focus();
+  });
+
+  $("settings-open").addEventListener("click", () => void openSettings());
+  $("settings-close").addEventListener("click", closeSettings);
+  $("settings-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeSettings(); });
+  $("pair-button").addEventListener("click", () => void pair());
+  $("bonds-button").addEventListener("click", () => void forgetComputers());
 
   try {
     catalog = await invoke<Catalog>("key_catalog");
   } catch {
     catalog = { keys: [], modifiers: [["Ctrl", 1], ["Shift", 2], ["Alt / Option", 4], ["Cmd / Windows", 8]] };
   }
-  const editors = $("pedal-editors");
-  for (const n of [1, 2, 3]) editors.append(buildEditor(n));
-  showPage("device", false);
+  fillSelects();
+  renderHistory();
+  await connect();
+  void poll();
 }
 
 void start();

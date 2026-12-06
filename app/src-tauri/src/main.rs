@@ -51,6 +51,7 @@ struct Overview {
     bluetooth: String,
     settings: String,
     battery: Option<u8>,
+    pairing_seconds_left: u16,
 }
 
 #[derive(Serialize)]
@@ -187,6 +188,7 @@ fn overview(state: tauri::State<AppState>) -> Result<Overview, String> {
             },
             settings: if s.from_flash { "Saved on the FootPedal".into() } else { "Built-in defaults".into() },
             battery: if s.battery == 0xFF { None } else { Some(s.battery) },
+            pairing_seconds_left: s.pairing_seconds_left,
         })
     })
 }
@@ -239,6 +241,11 @@ fn clear_bluetooth_pairings(state: tauri::State<AppState>) -> Result<(), String>
 }
 
 #[tauri::command]
+fn open_pairing_window(state: tauri::State<AppState>) -> Result<u16, String> {
+    with_device(&state, |d| d.open_pairing_window())
+}
+
+#[tauri::command]
 fn key_catalog() -> Catalog {
     Catalog {
         keys: actions::key_catalog()
@@ -259,6 +266,7 @@ fn main() {
             pedal_state,
             reset_defaults,
             clear_bluetooth_pairings,
+            open_pairing_window,
             key_catalog
         ])
         .run(tauri::generate_context!())

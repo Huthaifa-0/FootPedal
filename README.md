@@ -17,7 +17,7 @@ You don't need the app to use the pedals.
 | 5 — Automatic USB/BLE switching | Done: verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
 | 6 — On-device configuration storage | Done: verified on hardware (18/18 self-test) |
 | 7 — Configuration protocol | Done over USB serial (19/19 conformance) and BLE GATT (9/9 + 4/4 cross-channel on macOS). Bluetooth pairing window and trusted-computer rule added (host-tested; hardware check pending) |
-| 8 — Accessible desktop configurator | In progress: Tauri app with four screens, checked in a browser against a fake backend; not yet run against the real pedal; Bluetooth configuration in the app not started |
+| 8 — Accessible desktop configurator | In progress: single-screen Tauri app styled after Lea's Figma design (live held states, recent input, assign/settings dialogs), checked in a browser against a fake backend; not yet run against the real pedal; Bluetooth configuration in the app not started |
 | 9 — Battery and enclosure | Not started |
 | 10 — Release readiness | Not started |
 

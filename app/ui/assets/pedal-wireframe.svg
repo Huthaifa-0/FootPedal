@@ -1,0 +1,15 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="341.586" height="237.522" viewBox="0 0 341.586 237.522" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Group">
+<path id="front-wall" d="M12.3929 127.299C-4.40705 138.099 -2.90705 149.499 16.893 161.499L89.493 205.499C109.293 217.499 127.593 218.099 144.393 207.299V223.299C127.593 234.099 109.293 233.499 89.493 221.499L16.893 177.499C-2.90705 165.499 -4.40705 154.099 12.3929 143.299V127.299Z" fill="#C3CEDF" fill-opacity="0.035" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" stroke="#BDC7D8" stroke-opacity="0.55"/>
+<path id="side-wall" d="M144.393 207.299L329.193 88.4987C345.993 77.6987 344.493 66.2987 324.693 54.2987V70.2987C344.493 82.2987 345.993 93.6987 329.193 104.499L144.393 223.299V207.299Z" fill="#0C1322" fill-opacity="0.5" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" stroke="#BDC7D8" stroke-opacity="0.55"/>
+<path id="base-edge" d="M12.3929 149.299C-4.40705 160.099 -2.90705 171.499 16.893 183.499L89.493 227.499C109.293 239.499 127.593 240.099 144.393 229.299L329.193 110.499C345.993 99.6987 344.493 88.2987 324.693 76.2987" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" stroke="#AAB6CB" stroke-opacity="0.7"/>
+<path id="base-seam" d="M12.3929 143.299C-4.40705 154.099 -2.90705 165.499 16.893 177.499L89.493 221.499C109.293 233.499 127.593 234.099 144.393 223.299L329.193 104.499C345.993 93.6987 344.493 82.2987 324.693 70.2987" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" stroke="#D7DEEA" stroke-opacity="0.65"/>
+<path id="top-surface" d="M16.893 161.499C-2.90705 149.499 -4.40705 138.099 12.3929 127.299L197.193 8.49869C213.993 -2.30131 232.293 -1.70131 252.093 10.2987L285.093 30.2987L195.493 87.8987L202.093 91.8987L291.693 34.2987L324.693 54.2987C344.493 66.2987 345.993 77.6987 329.193 88.4987L144.393 207.299C127.593 218.099 109.293 217.499 89.493 205.499L16.893 161.499Z" fill="#DCE6F5" fill-opacity="0.025" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" stroke="#F4F5FA"/>
+<path id="slot-inner-wall" d="M285.093 30.2987L195.493 87.8987L202.093 91.8987L291.693 34.2987V42.2987L202.093 99.8987L195.493 95.8987" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" stroke="#AAB6CB" stroke-opacity="0.72"/>
+<path id="side-relief" d="M211.593 180.099V172.099L250.793 146.899V154.899" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" stroke="#BDC7D8"/>
+<g id="base-front-end">
+<path d="M12.3929 143.299V149.299ZM324.693 70.2987V76.2987Z" fill="black"/>
+<path d="M12.3929 143.299V149.299M324.693 70.2987V76.2987" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" stroke="#AAB6CB"/>
+</g>
+</g>
+</svg>

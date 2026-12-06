@@ -339,3 +339,21 @@ first.
 --diagnostics` for development builds. The production binary contains none of
 the self-test code (checked with `nm` and `strings`). A new diagnostics command,
 `W`, opens the pairing window.
+
+## Configurator UI (design)
+
+The UI follows Lea's Figma file "FootPedal · UI - Components" (page "FootPedal ·
+Editable UI", frames 4:8, 4:72, 4:150 and 4:227).
+
+- **Tokens:** the Figma variables are the CSS custom properties `--fp-*` in
+  `app/ui/styles.css`, and the type scale is Title, Heading, Body, Small and
+  Mono.
+- **Assets:** the pedal outline, the state rings and the status lights are the
+  design's own SVG exports, in `app/ui/assets/`.
+- **One screen:** the header with connection status, three pedal rows (chip,
+  "Held"), the illustration (marker states held, selected and idle), Recent
+  input, and Reset / Undo / Save.
+- **Dialogs:** Assign (extended with every action type), Settings (not in the
+  design) and Confirm.
+- **Fonts:** the app uses Inter or Roboto Mono when they're installed, and the
+  system fonts otherwise. It bundles no fonts.
