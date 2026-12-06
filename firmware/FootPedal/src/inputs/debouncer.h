@@ -14,11 +14,14 @@ class Debouncer {
  public:
   explicit Debouncer(uint16_t intervalMs = 20) : intervalMs_(intervalMs) {}
 
-  // Start in the released state. A pedal held at power-on is reported as
-  // pressed once its reading has been stable for one interval.
-  void reset(uint32_t nowMs) {
-    stable_ = false;
-    lastRaw_ = false;
+  // `pressedAtStart`: the raw reading at power-up. A pedal already down then
+  // (a held foot, or a jammed or shorted switch) is ignored until it has been
+  // released once, so it can never hold a key down from the moment the device
+  // starts. Neither that press nor its release is reported.
+  void reset(uint32_t nowMs, bool pressedAtStart = false) {
+    stable_ = pressedAtStart;
+    lastRaw_ = pressedAtStart;
+    ignoreUntilRelease_ = pressedAtStart;
     lastChangeMs_ = nowMs;
   }
 
@@ -33,18 +36,24 @@ class Debouncer {
     if (rawPressed != stable_ &&
         static_cast<uint32_t>(nowMs - lastChangeMs_) >= intervalMs_) {
       stable_ = rawPressed;
+      if (ignoreUntilRelease_) {
+        if (!stable_) ignoreUntilRelease_ = false;  // released: armed from now on
+        return PedalEvent::None;
+      }
       return stable_ ? PedalEvent::Pressed : PedalEvent::Released;
     }
     return PedalEvent::None;
   }
 
-  bool pressed() const { return stable_; }
+  bool pressed() const { return stable_ && !ignoreUntilRelease_; }
+  bool ignoredSinceStartup() const { return ignoreUntilRelease_; }
   uint16_t intervalMs() const { return intervalMs_; }
 
  private:
   uint16_t intervalMs_;
   bool stable_ = false;
   bool lastRaw_ = false;
+  bool ignoreUntilRelease_ = false;
   uint32_t lastChangeMs_ = 0;
 };
 

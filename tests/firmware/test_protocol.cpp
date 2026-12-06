@@ -92,9 +92,12 @@ class FakeHooks : public ProtocolHooks {
   void fillStatus(DeviceStatusInfo& i) override {
     i.activeTransport = 1; i.usbMounted = true; i.bleConnected = true; i.bleSecured = true;
     i.bleBonded = true; i.pedalsPressed = 0x5; i.batteryPercent = 0xFF; i.uptimeMs = 123456;
+    i.pairingSecondsLeft = 0x0177;
   }
   void applyConfig(const DeviceConfig& c) override { ++applied; lastApplied = c; }
   bool clearBonds() override { ++bondsCleared; return true; }
+  int pairingOpened = 0;
+  uint16_t openPairingWindow() override { ++pairingOpened; return 120; }
 };
 
 struct Rig {
@@ -156,7 +159,8 @@ static void device_info_and_status() {
         u16(f.payload + 22) == 0x3);
   r.engine.setBootSlotStatus(RecordStatus::Empty, RecordStatus::BadCrc);
   f = r.call(C::GetStatus);
-  CHECK(st(f) == S::Ok && f.length == 20);
+  CHECK(st(f) == S::Ok && f.length == 22);
+  CHECK(f.payload[20] == 0x77 && f.payload[21] == 0x01);  // pairing window seconds left
   CHECK(f.payload[0] == 1 && f.payload[1] == 1 && f.payload[3] == 1 && f.payload[5] == 0 &&
         f.payload[6] == kNoSlot && f.payload[11] == static_cast<uint8_t>(RecordStatus::Empty) &&
         f.payload[12] == static_cast<uint8_t>(RecordStatus::BadCrc) && f.payload[13] == 0 &&
@@ -199,6 +203,14 @@ static void get_config_returns_active_record_in_chunks() {
   CHECK(decodeConfigRecord(rec.data(), kRecordSize, c, seq) == RecordStatus::Ok);
   CHECK(configsEqual(c, defaultConfig()) && seq == 0);
   CHECK(st(r.call16(C::GetConfig, 41)) == S::BadOffset);
+}
+
+static void open_pairing_window_command() {
+  Rig r;
+  Frame f = r.call(C::OpenPairingWindow);
+  CHECK(st(f) == S::Ok && f.length == 2 && f.payload[0] == 120 && f.payload[1] == 0 && r.hooks.pairingOpened == 1);
+  uint8_t junk = 1;
+  CHECK(st(r.call(C::OpenPairingWindow, &junk, 1)) == S::BadLength && r.hooks.pairingOpened == 1);
 }
 
 // --- Engine: update flow ---------------------------------------------------
@@ -382,7 +394,7 @@ static void serial_channel_end_to_end() {
   in.insert(in.end(), in2.begin(), in2.end());  // two frames back to back
   for (uint8_t b : in) ch.onByte(b, r.now, out);
   size_t pos = 0; Frame a{}, b{};
-  CHECK(decodeResponse(out.bytes, pos, a) && a.requestId == 5 && a.status == 0 && a.length == 20);
+  CHECK(decodeResponse(out.bytes, pos, a) && a.requestId == 5 && a.status == 0 && a.length == 22);
   CHECK(decodeResponse(out.bytes, pos, b) && b.requestId == 6 && b.length == 26 && pos == out.bytes.size());
 
   // Corrupted frame -> ERR_BAD_FRAME; the stream stays in sync afterwards.
@@ -447,6 +459,7 @@ int main() {
   RUN(request_and_response_header);
   RUN(protocol_errors);
   RUN(get_config_returns_active_record_in_chunks);
+  RUN(open_pairing_window_command);
   RUN(full_update_commits_persists_and_applies);
   RUN(staging_rules);
   RUN(invalid_config_reports_detail_and_changes_nothing);

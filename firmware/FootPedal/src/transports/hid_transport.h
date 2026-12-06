@@ -15,6 +15,10 @@ class HidTransport {
   virtual bool sendKeyboard(const KeyboardReport& report) = 0;
   // Relative mouse report: buttons are absolute state; wheel/pan are one-shot deltas.
   virtual bool sendMouse(uint8_t buttons, int8_t wheel, int8_t pan) = 0;
+  // A press is waiting but the transport is not ready (e.g. the computer is
+  // asleep). Transports that can wake the host do so here; rate limiting is
+  // theirs. Default: nothing.
+  virtual void requestWake() {}
 };
 
 }  // namespace footpedal

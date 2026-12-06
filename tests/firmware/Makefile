@@ -6,17 +6,19 @@ LIB_SRCS := $(SRC)/output/input_state.cpp $(SRC)/actions/mapping_engine.cpp \
             $(SRC)/config/config_defaults.cpp $(SRC)/config/config_validation.cpp \
             $(SRC)/output/output_manager.cpp $(SRC)/transports/connection_manager.cpp \
             $(SRC)/storage/config_codec.cpp $(SRC)/storage/config_store.cpp \
-            $(SRC)/protocol/frame.cpp $(SRC)/protocol/config_protocol.cpp $(SRC)/protocol/serial_channel.cpp
+            $(SRC)/protocol/frame.cpp $(SRC)/protocol/config_protocol.cpp $(SRC)/protocol/serial_channel.cpp $(SRC)/transports/pairing_policy.cpp $(SRC)/transports/gatt_peers.cpp
 HDRS := $(shell find $(SRC) -name '*.h')
 
 .PHONY: test clean
-test: bin/test_debouncer bin/test_mapping bin/test_output bin/test_connection bin/test_storage bin/test_protocol
+test: bin/test_debouncer bin/test_mapping bin/test_output bin/test_connection bin/test_storage bin/test_protocol bin/test_pairing bin/test_gatt_peers
 	./bin/test_debouncer
 	./bin/test_mapping
 	./bin/test_output
 	./bin/test_connection
 	./bin/test_storage
 	./bin/test_protocol
+	./bin/test_pairing
+	./bin/test_gatt_peers
 
 bin/test_debouncer: test_debouncer.cpp $(HDRS)
 	@mkdir -p bin
@@ -41,6 +43,14 @@ bin/test_storage: test_storage.cpp test_common.h $(LIB_SRCS) $(HDRS)
 bin/test_protocol: test_protocol.cpp test_common.h $(LIB_SRCS) $(HDRS)
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) -o $@ test_protocol.cpp $(LIB_SRCS)
+
+bin/test_pairing: test_pairing.cpp test_common.h $(LIB_SRCS) $(HDRS)
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) -o $@ test_pairing.cpp $(LIB_SRCS)
+
+bin/test_gatt_peers: test_gatt_peers.cpp test_common.h $(LIB_SRCS) $(HDRS)
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) -o $@ test_gatt_peers.cpp $(LIB_SRCS)
 
 clean:
 	rm -rf bin

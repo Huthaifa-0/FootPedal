@@ -45,8 +45,11 @@ In protocol mode the device sends nothing except response frames.
 | Max payload | 56 bytes (`GET_DEVICE_INFO` reports it), so a frame is at most 64 bytes |
 | ATT MTU | the device offers 247 and needs at least 67; macOS negotiated a 512-byte write length |
 
-**Security:** both characteristics need an encrypted link, which means a
-bonded host. A device that isn't paired can't read or change anything.
+**Security:** both characteristics need an encrypted link, and the firmware
+also requires the computer to be **trusted**: either it was bonded earlier, or
+it paired while the pairing window was open (see `pairing_policy.h`). Requests
+from any other link are dropped without an answer. "Just Works" pairing
+doesn't prove who is pairing, so being encrypted isn't enough on its own.
 
 **Mailbox:** the device handles one request at a time. A request that arrives
 before the previous response has gone out is dropped, and the host's resend
@@ -58,7 +61,11 @@ their own engine, but only one of them can hold a staging session: a
 `BEGIN_CONFIG` on the other gets `ERR_BUSY`. If the BLE link drops, any update
 staged over it is discarded.
 
-**Hosts cache the GATT table.** macOS caches a bonded device's services. After
+**Hosts cache the GATT table.** Since firmware m8, the firmware handles this
+itself. Each bonded computer that last saw an older layout
+(`kGattLayoutVersion`) gets a GATT Service Changed indication once, when it
+reconnects. The rest of this paragraph is the history, and the fallback.
+ macOS caches a bonded device's services. After
 a firmware update that adds or moves services, macOS kept the old table: it
 listed the new service, but refused access to its characteristics with
 `CBErrorUUIDNotAllowed` ("The specified UUID is not allowed for this
@@ -125,6 +132,7 @@ frame. After 3 attempts it should report the device as not responding.
 | 0x14 | `ABORT_CONFIG` | none | none |
 | 0x20 | `RESET_CONFIG` | ASCII `RESET` (confirmation) | same as `COMMIT_CONFIG` |
 | 0x21 | `CLEAR_BONDS` | ASCII `CLEAR` (confirmation) | none |
+| 0x22 | `OPEN_PAIRING_WINDOW` | none | `seconds` u16: how long a new Bluetooth computer may pair (since firmware m8) |
 
 The configuration bytes use the **storage record format 1** (40 bytes) from
 `docs/ARCHITECTURE.md` (magic, versions, length, sequence, CRC-32, and three
@@ -146,7 +154,7 @@ are in use and nothing is stored.
 | 2 | capability bits: 0 = USB HID, 1 = BLE HID, 2 = BLE configuration, 3 = battery reporting |
 | 2 | reserved (0) |
 
-### 4.2 `GET_STATUS` response (20 bytes)
+### 4.2 `GET_STATUS` response (22 bytes; 20 before firmware m8)
 
 | Size | Field |
 |---|---|
@@ -164,6 +172,7 @@ are in use and nothing is stored.
 | 1 | pedals pressed right now (bit 0 = pedal 1) |
 | 1 | battery percent (0xFF = unknown) |
 | 4 | uptime in ms |
+| 2 | seconds left in the Bluetooth pairing window (0 = closed). Added in m8; hosts must accept 20-byte responses from older firmware |
 
 ### 4.3 Update flow
 

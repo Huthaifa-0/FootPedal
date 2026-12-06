@@ -26,12 +26,15 @@
 #include "src/protocol/serial_channel.h"
 #include "src/transports/ble_config.h"
 
-// Set to 0 to compile out serial diagnostics for production builds.
+// Diagnostics builds add serial text output and self-test commands that can
+// simulate pedal presses, clear Bluetooth pairings and corrupt storage. They
+// are for development only, so they are OFF unless asked for:
+//   tools/build_firmware.sh --diagnostics
 #ifndef FOOTPEDAL_DIAGNOSTICS
-#define FOOTPEDAL_DIAGNOSTICS 1
+#define FOOTPEDAL_DIAGNOSTICS 0
 #endif
 
-#define FOOTPEDAL_FIRMWARE_REVISION "m7-dev"
+#define FOOTPEDAL_FIRMWARE_REVISION "m8-dev"
 
 using namespace footpedal;
 
@@ -51,6 +54,7 @@ class DeviceProtocolHooks : public ProtocolHooks {
   void fillStatus(DeviceStatusInfo& info) override;
   void applyConfig(const DeviceConfig& config) override { mapping.setConfig(config); }
   bool clearBonds() override { bleTransport.clearBonds(); return true; }
+  uint16_t openPairingWindow() override { return bleTransport.openPairingWindow(millis()); }
 };
 static DeviceProtocolHooks protocolHooks;
 // One engine per channel; the lock lets only one of them stage an update.
@@ -61,7 +65,7 @@ static ProtocolEngine protocol(configStore, protocolHooks, FOOTPEDAL_FIRMWARE_RE
 static SerialConfigChannel serialConfig(protocol);
 static ProtocolEngine bleProtocol(configStore, protocolHooks, FOOTPEDAL_FIRMWARE_REVISION,
                                   kBleConfigMaxPayload, kCapabilities, &stagingLock);
-static BleConfigService bleConfig(bleProtocol);
+static BleConfigService bleConfig(bleProtocol, bleTransport);
 
 class SerialSink : public ByteSink {
  public:
@@ -227,8 +231,16 @@ static void printBanner() {
   diag().print(bleTransport.connected() ? 1 : 0);
   diag().print(F(" bonded="));
   diag().print(bleTransport.bonded() ? 1 : 0);
-  diag().print(F(" secured="));
-  diag().println(bleTransport.hostReady() ? 1 : 0);
+  diag().print(F(" trusted="));
+  diag().println(bleTransport.trusted() ? 1 : 0);
+  diag().print(F("Bluetooth pairing window: "));
+  const uint16_t pairSecs = bleTransport.pairingSecondsLeft(millis());
+  if (pairSecs) {
+    diag().print(pairSecs);
+    diag().println(F(" s left"));
+  } else {
+    diag().println(F("closed"));
+  }
   diag().print(F("Self-test holds: 0x"));
   printHex2(g_simPressed);
   diag().println();
@@ -245,6 +257,7 @@ static void printBanner() {
 //   n          treat the USB host as absent (forces BLE fallback)
 //   N          back to normal USB detection
 //   X          clear all BLE bonds, then reboot (hosts must pair again)
+//   W          open the Bluetooth pairing window
 //   T / K / D  save and apply: bring-up mapping (Shift / left click / scroll
 //              down) / self-test mapping (Ctrl / Shift / none) / defaults
 //   Z          corrupt the active storage slot (tests recovery at next boot)
@@ -289,6 +302,10 @@ static PedalTransitions readSelfTestCommand(bool monitorConnected) {
   } else if (c == 'N') {
     g_simNoUsbHost = false;
     diag().println(F("SIM USB host detection normal"));
+  } else if (c == 'W') {
+    diag().print(F("Pairing window open for "));
+    diag().print(bleTransport.openPairingWindow(millis()));
+    diag().println(F(" s"));
   } else if (c == 'X') {
     diag().println(F("Clearing BLE bonds and rebooting"));
     Serial.flush();
@@ -363,6 +380,7 @@ void DeviceProtocolHooks::fillStatus(DeviceStatusInfo& info) {
 #endif
   info.batteryPercent = 0xFF;  // Milestone 9
   info.uptimeMs = millis();
+  info.pairingSecondsLeft = bleTransport.pairingSecondsLeft(millis());
 }
 
 // Feed received bytes to the protocol channel and handle a closed connection.
@@ -403,6 +421,12 @@ void setup() {
 #endif
 
   pedals.begin(millis());
+
+  // Bluetooth pairing window: hold pedals 1 and 3 while powering up, or the
+  // first power-up before any computer has been paired. (Pedals held at
+  // power-up are ignored until released, so the gesture sends no keys.)
+  if ((pedals.heldAtStartMask() & 0x5) == 0x5 || bleTransport.noBondsStored())
+    bleTransport.openPairingWindow(millis());
 }
 
 void loop() {
@@ -426,6 +450,7 @@ void loop() {
   const bool bleConnected = bleTransport.connected();
   if (bleWasConnected && !bleConnected) bleProtocol.channelClosed();
   bleWasConnected = bleConnected;
+  bleTransport.service(millis());
   bleConfig.service(millis());
   bleProtocol.tick(millis());
 

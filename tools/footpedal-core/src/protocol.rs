@@ -20,6 +20,7 @@ pub mod cmd {
     pub const ABORT_CONFIG: u8 = 0x14;
     pub const RESET_CONFIG: u8 = 0x20;
     pub const CLEAR_BONDS: u8 = 0x21;
+    pub const OPEN_PAIRING_WINDOW: u8 = 0x22;
 }
 
 pub mod status {

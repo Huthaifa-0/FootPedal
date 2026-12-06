@@ -231,7 +231,7 @@ if let f = client.call(0x01), f.status == 0, f.payload.count >= 24 {
           "firmware \(fw), max payload \(maxPayload), capabilities 0x\(String(caps, radix: 16))")
 } else { check("GET_DEVICE_INFO over BLE", false) }
 
-if let s = client.call(0x02), s.status == 0, s.payload.count == 20 {
+if let s = client.call(0x02), s.status == 0, s.payload.count >= 20 {
     check("GET_STATUS over BLE (BLE encrypted and bonded, no staging)", s.payload[3] == 1 && s.payload[4] == 1 && s.payload[13] == 0)
 } else { check("GET_STATUS over BLE", false) }
 

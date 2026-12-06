@@ -22,11 +22,15 @@ class PedalInput {
   PedalTransitions poll(uint32_t nowMs);
   bool isPressed(uint8_t index) const;
   uint8_t pressedMask() const;
+  // Pedals that were down at power-up (ignored until released once). Used for
+  // the power-up pairing gesture.
+  uint8_t heldAtStartMask() const { return heldAtStart_; }
 
  private:
   Debouncer debouncers_[kPedalCount] = {
       Debouncer(kDefaultDebounceMs), Debouncer(kDefaultDebounceMs),
       Debouncer(kDefaultDebounceMs)};
+  uint8_t heldAtStart_ = 0;
 };
 
 }  // namespace footpedal

@@ -36,6 +36,15 @@ bool UsbHidTransport::ready() {
   return TinyUSBDevice.mounted() && !TinyUSBDevice.suspended() && usbHid.ready();
 }
 
+void UsbHidTransport::requestWake() {
+  static uint32_t lastWakeMs = 0;
+  if (!TinyUSBDevice.mounted() || !TinyUSBDevice.suspended()) return;
+  const uint32_t now = millis();
+  if (lastWakeMs != 0 && now - lastWakeMs < 1000) return;
+  lastWakeMs = now == 0 ? 1 : now;
+  TinyUSBDevice.remoteWakeup();
+}
+
 bool UsbHidTransport::sendKeyboard(const KeyboardReport& report) {
   uint8_t keys[hid::kMaxReportKeys];
   for (uint8_t i = 0; i < hid::kMaxReportKeys; ++i) keys[i] = report.keys[i];

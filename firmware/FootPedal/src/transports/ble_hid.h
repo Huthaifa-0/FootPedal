@@ -22,8 +22,21 @@ class BleHidTransport : public HidTransport {
   void beginStack(const char* firmwareRevision);
   void beginHid();
   void startAdvertising();
-  // A host is connected and the link is encrypted (reports sent before
-  // encryption would be dropped by the host).
+  // Call every loop: keeps advertising in step with the pairing window and
+  // sends a GATT Service Changed indication to known computers that last saw
+  // an older service layout.
+  void service(uint32_t nowMs);
+
+  // Pairing window (see pairing_policy.h). Returns its length in seconds.
+  uint16_t openPairingWindow(uint32_t nowMs);
+  uint16_t pairingSecondsLeft(uint32_t nowMs);
+  // True if no computer has ever been paired (bond store empty).
+  bool noBondsStored();
+  // The connected computer is a known one, or was paired during the window.
+  bool trusted();
+  // A TRUSTED host is connected over an encrypted link. Only then are
+  // keystrokes sent (reports before encryption are dropped by the host, and an
+  // unapproved pairing must never receive input).
   bool hostReady();
   bool connected();
   bool bonded();

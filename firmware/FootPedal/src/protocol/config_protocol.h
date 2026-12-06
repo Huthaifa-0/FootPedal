@@ -19,6 +19,7 @@ enum class ProtocolCommand : uint8_t {
   AbortConfig = 0x14,
   ResetConfig = 0x20,
   ClearBonds = 0x21,
+  OpenPairingWindow = 0x22,
 };
 
 enum class ProtocolStatus : uint8_t {
@@ -51,6 +52,7 @@ struct DeviceStatusInfo {
   uint8_t pedalsPressed;
   uint8_t batteryPercent;   // 0xFF unknown
   uint32_t uptimeMs;
+  uint16_t pairingSecondsLeft;  // 0 when the Bluetooth pairing window is closed
 };
 
 class ProtocolHooks {
@@ -60,6 +62,8 @@ class ProtocolHooks {
   // A new configuration became active (commit or reset): apply it now.
   virtual void applyConfig(const DeviceConfig& config) = 0;
   virtual bool clearBonds() = 0;
+  // Open the Bluetooth pairing window; returns its length in seconds.
+  virtual uint16_t openPairingWindow() = 0;
 };
 
 // Shared by the engines of all channels (USB serial, BLE): only one channel

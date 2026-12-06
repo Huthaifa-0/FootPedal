@@ -24,6 +24,9 @@ class UsbHidTransport : public HidTransport {
   bool ready() override;
   bool sendKeyboard(const KeyboardReport& report) override;
   bool sendMouse(uint8_t buttons, int8_t wheel, int8_t pan) override;
+  // Remote wakeup for a sleeping (suspended) computer, at most once a second.
+  // Works only if the computer allowed wake-up for this device.
+  void requestWake() override;
 };
 
 }  // namespace footpedal

@@ -25,6 +25,7 @@ COMMANDS:
   enable <PEDAL>              Turn a pedal on
   disable <PEDAL>             Turn a pedal off (keeps its action)
   reset --yes                 Restore the default mappings on the device
+  pair                        Let a new computer pair over Bluetooth (2 minutes)
   clear-bonds --yes           Forget all paired Bluetooth computers
   conformance                 Run protocol checks against the device
                               (changes settings temporarily, then restores them)
@@ -144,6 +145,13 @@ fn run() -> Result<()> {
             println!("Defaults restored:");
             print_config(&dev.get_config()?.0);
         }
+        "pair" => {
+            let secs = dev.open_pairing_window()?;
+            println!(
+                "Pairing is open for {} minutes. On the new computer, open Bluetooth settings and connect to \"FootPedal\".",
+                secs / 60
+            );
+        }
         "clear-bonds" => {
             if !rest.iter().any(|a| a == "--yes") {
                 bail!("this forgets every paired Bluetooth computer (they must pair again); run again with --yes to confirm");
@@ -204,6 +212,10 @@ fn print_status(s: &device::Status) {
     let pressed: Vec<String> = (0..3).filter(|i| s.pedals_pressed & (1 << i) != 0).map(|i| format!("{}", i + 1)).collect();
     println!("Pedals pressed:     {}", if pressed.is_empty() { "none".into() } else { pressed.join(", ") });
     println!("Battery:            {}", if s.battery == 0xFF { "not reported".into() } else { format!("{}%", s.battery) });
+    println!(
+        "Bluetooth pairing:  {}",
+        if s.pairing_seconds_left > 0 { format!("open for {} more seconds", s.pairing_seconds_left) } else { "closed (only known computers can connect)".into() }
+    );
     println!("Uptime:             {:.1} s", s.uptime_ms as f64 / 1000.0);
 }
 

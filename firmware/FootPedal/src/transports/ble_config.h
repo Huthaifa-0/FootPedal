@@ -9,6 +9,7 @@
 #pragma once
 #include <stdint.h>
 #include "../protocol/config_protocol.h"
+#include "ble_hid.h"
 
 namespace footpedal {
 
@@ -20,7 +21,9 @@ constexpr uint16_t kBleConfigMaxFrame = kFrameOverhead + kBleConfigMaxPayload;
 
 class BleConfigService {
  public:
-  explicit BleConfigService(ProtocolEngine& engine) : engine_(engine) {}
+  // Requests are served only while `link` reports a trusted computer (see
+  // pairing_policy.h); others are dropped unanswered.
+  BleConfigService(ProtocolEngine& engine, BleHidTransport& link) : engine_(engine), link_(link) {}
   // Call after Bluefruit.begin() and before advertising starts.
   void begin();
   // Call every loop: handles a received request and notifies the response.
@@ -30,6 +33,7 @@ class BleConfigService {
 
  private:
   ProtocolEngine& engine_;
+  BleHidTransport& link_;
 };
 
 }  // namespace footpedal

@@ -23,7 +23,9 @@ class FakeTransport : public HidTransport {
   int failNext = 0;
   std::vector<Sent> log;
 
+  int wakeRequests = 0;
   bool ready() override { return isReady; }
+  void requestWake() override { ++wakeRequests; }
   bool sendKeyboard(const KeyboardReport& r) override {
     if (failNext > 0) { --failNext; return false; }
     Sent s{}; s.keyboard = true; s.kb = r; log.push_back(s);
@@ -201,6 +203,32 @@ static void no_transport_is_safe() {
   CHECK(t.log.size() == 2 && neutralKb(t.log[0]) && neutralMouse(t.log[1]));
 }
 
+static void press_while_host_asleep_requests_wake() {
+  Rig r(cfg(keyAction(h::kKeyLeftShift), mouseButtonAction(h::kMouseLeft), scrollAction(-1)));
+  r.settle(); r.t.log.clear();
+  r.t.isReady = false;                 // computer asleep (USB suspended)
+  r.settle(20);
+  CHECK(r.t.wakeRequests == 0);        // nothing to send: never wake on its own
+  r.e.apply(press(0)); r.o.update();
+  CHECK(r.t.wakeRequests >= 1);        // a key press wants to wake the host
+  r.t.isReady = true; r.settle();
+  CHECK(!r.t.log.empty() && r.t.log[0].kb.modifiers == h::kModLeftShift);  // delivered after waking
+
+  Rig m(cfg(keyAction(h::kKeyLeftShift), mouseButtonAction(h::kMouseLeft), scrollAction(-1)));
+  m.settle(); m.t.isReady = false;
+  m.e.apply(press(2)); m.o.update();   // scroll also counts as activity
+  CHECK(m.t.wakeRequests >= 1);
+}
+
+static void release_alone_never_wakes_the_host() {
+  Rig r(cfg(keyAction(h::kKeyLeftShift), noAction(), noAction()));
+  r.settle();
+  r.e.apply(press(0)); r.settle();
+  r.t.isReady = false;                 // host falls asleep while the pedal is held
+  r.e.apply(release(0)); r.settle(10);
+  CHECK(r.t.wakeRequests == 0);
+}
+
 int main() {
   RUN(starts_with_neutral_keyboard_then_mouse);
   RUN(key_press_and_release_sent_once_each);
@@ -214,5 +242,7 @@ int main() {
   RUN(transport_lost_clears_held_state);
   RUN(switching_transport_neutralizes_old_and_starts_new_neutral);
   RUN(no_transport_is_safe);
+  RUN(press_while_host_asleep_requests_wake);
+  RUN(release_alone_never_wakes_the_host);
   FINISH("output");
 }

@@ -125,7 +125,8 @@ void ProtocolEngine::execute(const Frame& req, uint32_t nowMs, Frame& resp) {
       p[14] = info.pedalsPressed;
       p[15] = info.batteryPercent;
       put32(p + 16, info.uptimeMs);
-      resp.length = 20;
+      put16(p + 20, info.pairingSecondsLeft);  // added in firmware m8; older hosts read 20 bytes
+      resp.length = 22;
       break;
     }
 
@@ -226,6 +227,12 @@ void ProtocolEngine::execute(const Frame& req, uint32_t nowMs, Frame& resp) {
     case ProtocolCommand::ClearBonds:
       if (!payloadIs(req, "CLEAR")) { status = ProtocolStatus::NotConfirmed; break; }
       if (!hooks_.clearBonds()) status = ProtocolStatus::Storage;
+      break;
+
+    case ProtocolCommand::OpenPairingWindow:
+      if (req.length != 0) { status = ProtocolStatus::BadLength; break; }
+      put16(resp.payload, hooks_.openPairingWindow());
+      resp.length = 2;
       break;
 
     default:

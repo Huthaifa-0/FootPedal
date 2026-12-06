@@ -45,7 +45,17 @@ void OutputManager::update() {
     pendingWheel_ = clamp127(static_cast<int32_t>(pendingWheel_) + v);
     pendingPan_ = clamp127(static_cast<int32_t>(pendingPan_) + h);
   }
-  if (!transport_ || !transport_->ready()) return;
+  if (!transport_) return;
+  if (!transport_->ready()) {
+    // Wake a sleeping host only for activity (a press or scroll), never for
+    // releases or the neutral reports that start a session.
+    const KeyboardReport kb = state_.keyboardReport();
+    const bool keyDown = kb.modifiers != 0 || kb.keys[0] != 0;
+    if ((keyDown && memcmp(&kb, &sentKeyboard_, sizeof(kb)) != 0) ||
+        (state_.mouseButtons() & ~sentButtons_) != 0 || pendingWheel_ || pendingPan_)
+      transport_->requestWake();
+    return;
+  }
 
   const KeyboardReport kb = state_.keyboardReport();
   if (keyboardResync_ || memcmp(&kb, &sentKeyboard_, sizeof(kb)) != 0) {

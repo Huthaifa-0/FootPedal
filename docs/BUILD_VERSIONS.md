@@ -12,7 +12,9 @@ them pinned, and update this file when anything changes.
 | arduino-cli (bundled with the IDE) | 1.6.0 |
 | Git | 2.50.1 |
 | Host C++ compiler (unit tests) | Apple clang (system `c++`) |
-| Rust (tools/footpedal-cli) | rustc / cargo 1.100.0; crates `serialport` 4.10.1, `anyhow` 1.0 (builds `--offline`) |
+| Rust (tools/footpedal-core, footpedal-cli) | rustc / cargo 1.100.0; crates `serialport` 4.10.1, `anyhow` 1.0 (builds `--offline`) |
+| Node / npm | 26.13.0 / 11.20.0 |
+| Configurator | Tauri 2.13.0 (crate) and `@tauri-apps/cli` 2.13.0, TypeScript 7.0.2; exact versions in `app/package-lock.json` and `app/src-tauri/Cargo.lock` |
 
 ## Board support
 
@@ -146,3 +148,16 @@ Regression checks with this firmware, all still passing:
 **Finding:** macOS cached the bonded device's GATT table. It refused access to
 the new characteristics (`CBErrorUUIDNotAllowed`) until the device was
 forgotten and paired again.
+
+## Firmware m8 build result (not yet flashed)
+
+Built with `tools/build_firmware.sh`:
+
+| Build | Flash | Warnings |
+|---|---|---|
+| Production | `133764 bytes` (16%) | none |
+| Diagnostics (`--diagnostics`) | `140004 bytes` (17%) | none |
+
+`tools/run_tests.sh --sanitize` passes: 8 C++ suites (also under ASan/UBSan),
+7 Rust core tests, 2 backend tests, and the TypeScript check. The hardware
+checks N1–N8 in TEST_PLAN.md are pending.

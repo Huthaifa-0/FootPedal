@@ -63,6 +63,9 @@ pub struct Status {
     pub pedals_pressed: u8,
     pub battery: u8,
     pub uptime_ms: u32,
+    /// Seconds left in the Bluetooth pairing window (0 = closed). Firmware
+    /// before m8 does not report it (always 0).
+    pub pairing_seconds_left: u16,
 }
 
 pub struct CommitResult {
@@ -241,6 +244,7 @@ impl Device {
             pedals_pressed: p[14],
             battery: p[15],
             uptime_ms: u32::from_le_bytes([p[16], p[17], p[18], p[19]]),
+            pairing_seconds_left: if p.len() >= 22 { u16::from_le_bytes([p[20], p[21]]) } else { 0 },
         })
     }
 
@@ -297,6 +301,15 @@ impl Device {
     pub fn reset_config(&mut self) -> Result<CommitResult> {
         let p = self.request(cmd::RESET_CONFIG, b"RESET")?;
         Ok(CommitResult { save_status: p[0], slot: p[1], sequence: u32::from_le_bytes([p[2], p[3], p[4], p[5]]) })
+    }
+
+    /// Let a new Bluetooth computer pair for the returned number of seconds.
+    pub fn open_pairing_window(&mut self) -> Result<u16> {
+        let p = self.request(cmd::OPEN_PAIRING_WINDOW, &[])?;
+        if p.len() < 2 {
+            bail!("unexpected OPEN_PAIRING_WINDOW response");
+        }
+        Ok(u16::from_le_bytes([p[0], p[1]]))
     }
 
     pub fn clear_bonds(&mut self) -> Result<()> {

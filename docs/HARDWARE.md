@@ -44,6 +44,13 @@ pad sits right next to GND, so a slipping wire can easily touch it.
 Holding wires against the bare pads by hand gives unreliable contact. Solder
 header pins or short wires to D0, D1, D2 and GND before testing seriously.
 
+## Pairing gesture
+
+To let a new computer pair over Bluetooth, hold **pedals 1 and 3** while
+powering the FootPedal up. That opens the pairing window for 2 minutes.
+Pedals held at power-up are ignored until released, so the gesture sends no
+keys.
+
 ## Battery
 
 Not connected yet. Don't add a battery until USB and BLE HID are stable

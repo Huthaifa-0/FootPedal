@@ -64,11 +64,35 @@ static void timer_wraparound() {
   CHECK(p == 1 && r == 0 && d.pressed());
 }
 
-static void held_at_startup_reported_once() {
-  Debouncer d(20); d.reset(0);
+static void released_at_startup_works_normally() {
+  Debouncer d(20); d.reset(0, false);
   int p = 0, r = 0;
-  feed(d, true, 0, 50, p, r);
+  feed(d, true, 1, 50, p, r);
   CHECK(p == 1 && d.pressed());
+}
+
+// A pedal already down at power-up (held foot, jammed or shorted switch) is
+// ignored until it has been released once: no press, no release, and it never
+// reads as pressed in the meantime.
+static void held_at_startup_is_ignored_until_released() {
+  Debouncer d(20); d.reset(0, true);
+  int p = 0, r = 0;
+  feed(d, true, 1, 5000, p, r);
+  CHECK(p == 0 && r == 0 && !d.pressed() && d.ignoredSinceStartup());
+  feed(d, false, 5001, 5100, p, r);   // released: armed, but nothing reported
+  CHECK(p == 0 && r == 0 && !d.pressed() && !d.ignoredSinceStartup());
+  feed(d, true, 5101, 5200, p, r);    // the next real press works
+  CHECK(p == 1 && r == 0 && d.pressed());
+  feed(d, false, 5201, 5300, p, r);
+  CHECK(p == 1 && r == 1);
+}
+
+static void bounce_while_ignored_does_not_arm() {
+  Debouncer d(20); d.reset(0, true);
+  int p = 0, r = 0;
+  feed(d, false, 1, 10, p, r);        // 10 ms glitch open: shorter than the interval
+  feed(d, true, 11, 200, p, r);
+  CHECK(p == 0 && r == 0 && d.ignoredSinceStartup());
 }
 
 static void three_independent_pedals() {
@@ -93,7 +117,9 @@ int main() {
   glitch_shorter_than_interval_ignored();
   long_hold_no_repeat();
   timer_wraparound();
-  held_at_startup_reported_once();
+  released_at_startup_works_normally();
+  held_at_startup_is_ignored_until_released();
+  bounce_while_ignored_does_not_arm();
   three_independent_pedals();
   if (failures) { std::printf("%d failure(s)\n", failures); return 1; }
   std::printf("All debouncer tests passed\n");

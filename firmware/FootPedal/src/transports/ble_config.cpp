@@ -60,6 +60,10 @@ void BleConfigService::addToScanResponse() { Bluefruit.ScanResponse.addService(c
 
 void BleConfigService::service(uint32_t nowMs) {
   if (!g_pending) return;
+  if (!link_.trusted()) {  // encrypted is not enough: the computer must be approved
+    g_pending = false;
+    return;
+  }
   static Frame request, response;
   if (!parseFrame(g_request, g_requestLen, request))
     ProtocolEngine::badFrameResponse(response);

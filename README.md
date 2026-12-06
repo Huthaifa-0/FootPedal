@@ -9,37 +9,69 @@ You don't need the app to use the pedals.
 
 | Milestone | State |
 |---|---|
-| 0 — Clean development setup | Done: builds and uploads |
-| 1 — Three physical inputs (debounced) | Done: verified on hardware with jumpers |
+| 0 — Clean development setup | Done: builds and uploads; `tools/build_firmware.sh` builds from a clean checkout |
+| 1 — Three physical inputs (debounced) | Done: verified on hardware with jumpers. Pedals held at power-up are ignored until released (host-tested; hardware check pending) |
 | 2 — Action model and mapping engine | Done: unit-tested on the host; each pedal verified on hardware (Shift/Ctrl/Alt) |
-| 3 — USB keyboard and mouse | Keyboard verified end-to-end on macOS (self-test); mouse click/scroll still to verify with wired pedals; Windows/Linux untested |
-| 4 — BLE HID compatibility spike | Done: Bluefruit52Lib 0.21.0 adopted; BLE keyboard, bonding, reconnect and USB coexistence verified on macOS ([docs/BLE_SPIKE.md](docs/BLE_SPIKE.md)) |
-| 5 — Automatic USB/BLE switching | Done: USB priority, BLE fallback and safe switching verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
-| 6 — On-device configuration storage | Done: two verified slots in internal flash; persistence and corruption recovery verified on hardware (18/18 self-test) |
-| 7 — Configuration protocol | Done over USB serial (Rust CLI, 19/19 conformance) and BLE GATT (9/9 BLE + 4/4 cross-channel checks on macOS) |
-| 8+ | Not started |
+| 3 — USB keyboard and mouse | Keyboard verified end-to-end on macOS (self-test); mouse click/scroll still to verify with wired pedals; Windows/Linux untested. Remote wakeup added (hardware check pending) |
+| 4 — BLE HID compatibility spike | Done: Bluefruit52Lib 0.21.0 adopted ([docs/BLE_SPIKE.md](docs/BLE_SPIKE.md)) |
+| 5 — Automatic USB/BLE switching | Done: verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
+| 6 — On-device configuration storage | Done: verified on hardware (18/18 self-test) |
+| 7 — Configuration protocol | Done over USB serial (19/19 conformance) and BLE GATT (9/9 + 4/4 cross-channel on macOS). Bluetooth pairing window and trusted-computer rule added (host-tested; hardware check pending) |
+| 8 — Accessible desktop configurator | In progress: Tauri app with four screens, checked in a browser against a fake backend; not yet run against the real pedal; Bluetooth configuration in the app not started |
+| 9 — Battery and enclosure | Not started |
+| 10 — Release readiness | Not started |
+
+Hardware checks still to run after the latest firmware changes are listed in
+[docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
 ## Repository layout
 
 ```text
-docs/                 Build versions, hardware, architecture
+app/                  Desktop configurator (Tauri 2: Rust backend, TypeScript/HTML/CSS UI)
+docs/                 Architecture, protocol, hardware, build versions, test plans
 firmware/FootPedal/   Arduino sketch (modules live under src/)
-tests/firmware/       Host-side unit tests for hardware-independent logic
+firmware/spikes/      Throwaway compatibility spikes (BLE)
+tests/firmware/       Host-side unit tests for hardware-independent firmware logic
+tools/                Build/test scripts, Rust core library + CLI, hardware self-tests
 ```
 
-## Quick start (macOS)
+## Building the firmware
 
-Build and upload (the Arduino IDE ships `arduino-cli`). The repository path
-must not contain spaces; see [docs/BUILD_VERSIONS.md](docs/BUILD_VERSIONS.md#build-gotchas).
+`tools/build_firmware.sh` builds from a clean checkout. It finds `arduino-cli`
+(in your PATH, `$ARDUINO_CLI`, or the Arduino IDE 2 app) and works around the
+Seeed core's problem with spaces in paths.
 
 ```bash
-CLI="/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli"
-"$CLI" compile --fqbn Seeeduino:nrf52:xiaonRF52840 firmware/FootPedal
-"$CLI" upload  --fqbn Seeeduino:nrf52:xiaonRF52840 -p /dev/cu.usbmodem1101 firmware/FootPedal
+tools/build_firmware.sh
 ```
 
-Configure the pedals from the command line (Rust; builds offline from the local
-cargo cache):
+```bash
+tools/build_firmware.sh --upload /dev/cu.usbmodem1101
+```
+
+There are two kinds of build:
+
+| Build | How | Serial port |
+|---|---|---|
+| Production (default) | `tools/build_firmware.sh` | Configuration protocol only |
+| Diagnostics | `tools/build_firmware.sh --diagnostics` | Text diagnostics and self-test commands, until a configurator sends `0x00`. The hardware self-tests below need this build. **Never ship it**: any program on the computer could simulate pedal presses, clear Bluetooth pairings or corrupt the stored settings. |
+
+## Bluetooth pairing
+
+The FootPedal only accepts a **new** computer while its pairing window is open
+(2 minutes). Computers paired before reconnect at any time. To open the window:
+
+- hold **pedals 1 and 3 while powering it up**, or
+- run `footpedal pair` (or use the configurator) over USB, or
+- power it up for the first time, before any computer has been paired.
+
+While the window is open, the FootPedal appears in the computer's Bluetooth
+settings. A computer that pairs outside the window is forgotten and
+disconnected straight away, and gets no keystrokes or settings access.
+
+## Configuring from the command line
+
+The CLI is written in Rust and builds offline from the local cargo cache.
 
 ```bash
 cargo build --manifest-path tools/footpedal-cli/Cargo.toml
@@ -53,62 +85,52 @@ tools/footpedal-cli/target/debug/footpedal show
 tools/footpedal-cli/target/debug/footpedal set 2 key:CTRL+C
 ```
 
-Other commands: `ports`, `info`, `status`, `enable`/`disable <pedal>`,
+Other commands: `ports`, `info`, `status`, `enable`/`disable <pedal>`, `pair`,
 `reset --yes`, `clear-bonds --yes`, `conformance`. The protocol is described in
 [docs/CONFIGURATION_PROTOCOL.md](docs/CONFIGURATION_PROTOCOL.md).
 
-BLE configuration self-test (macOS; run from a normal terminal, board paired
-and on USB; the first run asks for Bluetooth permission):
+**Linux:** the serial port belongs to the `dialout` group (`uucp` on Arch).
+Add yourself once, then log out and back in. Don't run the tools as root.
 
 ```bash
-tools/build_ble_client.sh build/blecfg
+sudo usermod -aG dialout "$USER"
+```
+
+## The desktop configurator
+
+To build and run it, from `app/` (it needs Node and Rust; Tauri's crates and
+npm tools are pinned in `app/package-lock.json` and `app/src-tauri/Cargo.lock`):
+
+```bash
+npm install
 ```
 
 ```bash
-python3 tools/ble_config_selftest.py build/blecfg /dev/cu.usbmodem1101
+npm run tauri dev
 ```
 
-After a firmware update that changes the Bluetooth services, forget
-"FootPedal" in Bluetooth settings and pair it again (macOS caches the old
-service table).
+## Tests
 
-Build options (add with `--build-property "compiler.cpp.extra_flags=-D..."`):
-
-| Flag | Default | Effect |
-|---|---|---|
-| `FOOTPEDAL_DIAGNOSTICS` | 1 | Serial text diagnostics and self-test commands (until a configurator sends `0x00`). Set to 0 for production: the serial port then only speaks the configuration protocol. |
-
-USB self-test (macOS, diagnostics build, close any serial monitor first, don't
-type while it runs):
+Everything that needs no hardware: the firmware logic tests on this computer,
+the Rust tests, and the TypeScript type check. Add `--firmware` to also compile
+both firmware builds, and `--sanitize` for ASan/UBSan.
 
 ```bash
-python3 tools/usb_selftest.py /dev/cu.usbmodem1101
+tools/run_tests.sh
 ```
 
-It presses and releases pedal 1 (Shift) through the serial self-test commands
-and checks through macOS that the USB keyboard really changed Shift's state.
+The hardware self-tests (diagnostics firmware, board on USB, no serial monitor
+open, nobody typing) are:
 
-The mapping is stored on the board. In a diagnostics build, the serial command
-`T` saves the bring-up mapping (1=Shift, 2=left click, 3=scroll down) and `D`
-restores the defaults. See docs/ARCHITECTURE.md for the full command list.
+| Self-test | Command |
+|---|---|
+| USB keyboard | `python3 tools/usb_selftest.py /dev/cu.usbmodem1101` |
+| Storage (reboots 5×) | `python3 tools/storage_selftest.py /dev/cu.usbmodem1101` |
+| USB/BLE switching (needs Bluetooth pairing) | `python3 tools/switching_selftest.py /dev/cu.usbmodem1101` |
+| Configuration protocol | `tools/footpedal-cli/target/debug/footpedal conformance` |
+| BLE configuration (from a normal terminal) | `tools/build_ble_client.sh build/blecfg`, then `python3 tools/ble_config_selftest.py build/blecfg /dev/cu.usbmodem1101` |
 
-Storage self-test (reboots the board five times; leaves the defaults stored):
-
-```bash
-python3 tools/storage_selftest.py /dev/cu.usbmodem1101
-```
-
-Transport switching self-test (also needs the board paired over Bluetooth):
-
-```bash
-python3 tools/switching_selftest.py /dev/cu.usbmodem1101
-```
-
-Run the host unit tests:
-
-```bash
-make -C tests/firmware
-```
+The full checklist is in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
 See [docs/BUILD_VERSIONS.md](docs/BUILD_VERSIONS.md) for the pinned toolchain and
 [docs/HARDWARE.md](docs/HARDWARE.md) for wiring.

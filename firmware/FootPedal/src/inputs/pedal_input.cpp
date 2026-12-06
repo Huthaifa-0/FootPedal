@@ -8,9 +8,13 @@ const uint8_t kPedalPins[kPedalCount] = {D0, D1, D2};
 }
 
 void PedalInput::begin(uint32_t nowMs) {
+  for (uint8_t i = 0; i < kPedalCount; ++i) pinMode(kPedalPins[i], INPUT_PULLUP);  // Pressed reads LOW.
+  delay(5);  // let the pull-ups settle before sampling the power-up state
+  heldAtStart_ = 0;
   for (uint8_t i = 0; i < kPedalCount; ++i) {
-    pinMode(kPedalPins[i], INPUT_PULLUP);  // Pressed reads LOW.
-    debouncers_[i].reset(nowMs);
+    const bool down = digitalRead(kPedalPins[i]) == LOW;
+    if (down) heldAtStart_ |= (1u << i);
+    debouncers_[i].reset(nowMs, down);
   }
 }
 

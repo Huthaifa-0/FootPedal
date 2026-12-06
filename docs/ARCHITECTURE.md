@@ -282,3 +282,60 @@ replays the last response for a repeated request ID.
   rather than a vendor HID collection. On macOS, opening the shared HID
   interface, which contains the keyboard, would require the Input Monitoring
   permission. The protocol doc gives the full reasoning.
+
+## Firmware m8 additions
+
+### Pedals held at power-up
+
+`PedalInput::begin()` samples the pins after the pull-ups settle. A pedal that
+is already down is ignored until it has been released once: it reports no
+press, no release, and `pressed()` stays false. So a held foot, or a jammed or
+shorted switch, can never hold a key down from power-up. `heldAtStartMask()`
+exposes the power-up state for the pairing gesture.
+
+### Bluetooth pairing window and trusted computers
+
+The rules live in `PairingPolicy` (`src/transports/pairing_policy.*`), which is
+tested on the host.
+
+- **Opening the window (2 minutes):** hold pedals 1 and 3 at power-up, send
+  `OPEN_PAIRING_WINDOW` over the protocol (`footpedal pair`), or power up for
+  the first time with no bonds stored. A successful pairing closes it.
+- **Trust:** a link is trusted once it's encrypted, and either it re-encrypted
+  with stored keys (no new pairing on this connection) or it paired while the
+  window was open.
+- **Rejection:** a pairing completed outside the window is rejected.
+  `removeBondKey()` deletes it, and the link is disconnected.
+- **Event source:** `BleHidTransport` feeds the policy from Bluefruit's raw
+  event hook (`SEC_PARAMS_REQUEST`, `AUTH_STATUS`, `CONN_SEC_UPDATE`),
+  in the order the stack processes them. So a fresh pairing is never trusted,
+  even briefly.
+- **What trust gates:** `hostReady()` (keystrokes) and the configuration
+  service both require trust.
+- **Advertising:** it is discoverable only while the window is open, and
+  connectable for bonded computers the rest of the time.
+
+### GATT Service Changed
+
+`GattPeerTable` (`src/transports/gatt_peers.*`) is stored in
+`/footpedal/gatt_peers.bin`. It remembers which layout version each bonded
+computer last saw, keyed by identity address, for up to 8 computers. When a
+trusted computer reconnects with an older version, the firmware sends
+`sd_ble_gatts_service_changed(conn, 0x0001, 0xFFFF)` once. Computers that pair
+fresh are recorded without being notified.
+
+### USB remote wakeup
+
+`HidTransport::requestWake()` is called by `OutputManager` when a press or
+scroll is waiting and the transport isn't ready. Releases and neutral
+start-of-session reports never call it.
+`UsbHidTransport` sends `TinyUSBDevice.remoteWakeup()` only while the host is
+suspended, at most once a second. The host has to allow wake-up for the device
+first.
+
+### Diagnostics off by default
+
+`FOOTPEDAL_DIAGNOSTICS` now defaults to 0. Use `tools/build_firmware.sh
+--diagnostics` for development builds. The production binary contains none of
+the self-test code (checked with `nm` and `strings`). A new diagnostics command,
+`W`, opens the pairing window.
