@@ -42,7 +42,15 @@ void ProtocolEngine::abortStaging() {
   memset(staged_, 0, sizeof(staged_));
 }
 
+void ProtocolEngine::setTestMode(bool on, uint32_t nowMs) {
+  testMode_ = on;
+  testModeSinceMs_ = nowMs;
+  hooks_.setTestMode(this, on);
+}
+
 void ProtocolEngine::tick(uint32_t nowMs) {
+  if (testMode_ && static_cast<uint32_t>(nowMs - testModeSinceMs_) >= kTestModeTimeoutMs)
+    setTestMode(false, nowMs);
   if (staging_ != StagingState::Idle &&
       static_cast<uint32_t>(nowMs - lastStagingMs_) >= kStagingTimeoutMs)
     abortStaging();
@@ -50,6 +58,7 @@ void ProtocolEngine::tick(uint32_t nowMs) {
 
 void ProtocolEngine::channelClosed() {
   abortStaging();
+  if (testMode_) setTestMode(false, testModeSinceMs_);
   haveLast_ = false;
 }
 
@@ -126,7 +135,8 @@ void ProtocolEngine::execute(const Frame& req, uint32_t nowMs, Frame& resp) {
       p[15] = info.batteryPercent;
       put32(p + 16, info.uptimeMs);
       put16(p + 20, info.pairingSecondsLeft);  // added in firmware m8; older hosts read 20 bytes
-      resp.length = 22;
+      p[22] = info.testMode ? 1 : 0;           // added in firmware m8
+      resp.length = 23;
       break;
     }
 
@@ -232,6 +242,15 @@ void ProtocolEngine::execute(const Frame& req, uint32_t nowMs, Frame& resp) {
     case ProtocolCommand::OpenPairingWindow:
       if (req.length != 0) { status = ProtocolStatus::BadLength; break; }
       put16(resp.payload, hooks_.openPairingWindow());
+      resp.length = 2;
+      break;
+
+    case ProtocolCommand::SetTestMode:
+      if (req.length != 1) { status = ProtocolStatus::BadLength; break; }
+      if (req.payload[0] > 1) { status = ProtocolStatus::Unsupported; break; }
+      setTestMode(req.payload[0] == 1, nowMs);  // "on" again renews the 30 s lease
+      resp.payload[0] = testMode_ ? 1 : 0;
+      resp.payload[1] = static_cast<uint8_t>(kTestModeTimeoutMs / 1000);
       resp.length = 2;
       break;
 

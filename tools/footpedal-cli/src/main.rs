@@ -216,6 +216,9 @@ fn print_status(s: &device::Status) {
         "Bluetooth pairing:  {}",
         if s.pairing_seconds_left > 0 { format!("open for {} more seconds", s.pairing_seconds_left) } else { "closed (only known computers can connect)".into() }
     );
+    if s.test_mode {
+        println!("Test mode:          on (pedals are not sending anything to the computer)");
+    }
     println!("Uptime:             {:.1} s", s.uptime_ms as f64 / 1000.0);
 }
 

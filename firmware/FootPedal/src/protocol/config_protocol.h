@@ -20,6 +20,7 @@ enum class ProtocolCommand : uint8_t {
   ResetConfig = 0x20,
   ClearBonds = 0x21,
   OpenPairingWindow = 0x22,
+  SetTestMode = 0x23,
 };
 
 enum class ProtocolStatus : uint8_t {
@@ -41,6 +42,8 @@ enum class ProtocolStatus : uint8_t {
 enum class StagingState : uint8_t { Idle = 0, Receiving = 1, Validated = 2 };
 
 constexpr uint32_t kStagingTimeoutMs = 30000;
+// Test mode switches itself off unless the host renews it within this time.
+constexpr uint32_t kTestModeTimeoutMs = 30000;
 
 // Live device facts the engine reports but does not own.
 struct DeviceStatusInfo {
@@ -53,6 +56,7 @@ struct DeviceStatusInfo {
   uint8_t batteryPercent;   // 0xFF unknown
   uint32_t uptimeMs;
   uint16_t pairingSecondsLeft;  // 0 when the Bluetooth pairing window is closed
+  bool testMode;                // pedals are not sending anything to the computer
 };
 
 class ProtocolHooks {
@@ -64,6 +68,9 @@ class ProtocolHooks {
   virtual bool clearBonds() = 0;
   // Open the Bluetooth pairing window; returns its length in seconds.
   virtual uint16_t openPairingWindow() = 0;
+  // `who` (an engine) wants test mode on or off; the device is in test mode
+  // while any engine wants it.
+  virtual void setTestMode(const void* who, bool on) = 0;
 };
 
 // Shared by the engines of all channels (USB serial, BLE): only one channel
@@ -95,6 +102,7 @@ class ProtocolEngine {
   void execute(const Frame& req, uint32_t nowMs, Frame& resp);
   void abortStaging();
   void commitResult(SaveStatus st, Frame& resp);
+  void setTestMode(bool on, uint32_t nowMs);
 
   ConfigStore& store_;
   ProtocolHooks& hooks_;
@@ -108,6 +116,9 @@ class ProtocolEngine {
   uint8_t staged_[kRecordSize] = {};
   uint16_t stagedReceived_ = 0;
   uint32_t lastStagingMs_ = 0;
+
+  bool testMode_ = false;
+  uint32_t testModeSinceMs_ = 0;
 
   bool haveLast_ = false;
   uint8_t lastId_ = 0;

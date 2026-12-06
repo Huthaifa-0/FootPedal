@@ -218,7 +218,16 @@ main:focus { outline: none; }
 /* ---------------------------------------------------------------- recent input (Figma 4:200) */
 
 .history { display: flex; flex-direction: column; gap: 8px; min-height: 166px; }
-.history-header { display: flex; align-items: center; justify-content: space-between; }
+.history-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fp-gap); }
+.history-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fp-padding); }
+.check.compact { color: var(--fp-muted); }
+.notice {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--fp-teal);
+  border-radius: var(--fp-radius);
+  color: var(--fp-teal);
+}
 .muted-text { margin: 0; }
 .history-list {
   list-style: none;

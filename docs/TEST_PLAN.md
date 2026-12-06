@@ -49,6 +49,7 @@ Flash the diagnostics build first (`tools/build_firmware.sh --diagnostics
 | N5 | `footpedal pair`, then `footpedal status` | "Bluetooth pairing: open for … seconds" |
 | N6 | The Mac paired under m7 firmware reconnects after flashing m8 | Receives Service Changed. Configuration over BLE works **without** re-pairing (H5 passes) |
 | N7 | Mac asleep, USB connected, press pedal 1 | The Mac wakes (if macOS allows wake from this device). No wake on release, and no wake while idle |
+| N9 | Configurator: tick "Test without sending keys", press each pedal | The app shows Held and Recent input. Nothing reaches the computer (no Shift, no clicks). Untick, and pressing works again. Quitting the app while it's ticked ends test mode straight away. Leaving it ticked with the app frozen ends it within 30 s |
 | N8 | Production build (`tools/build_firmware.sh --upload <port>`) | `footpedal info` and `footpedal conformance` work. Typing in a serial monitor has no effect on the pedals |
 
 ## 3. Hardware: needs wired switches and/or a battery

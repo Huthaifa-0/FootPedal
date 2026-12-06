@@ -21,6 +21,7 @@ pub mod cmd {
     pub const RESET_CONFIG: u8 = 0x20;
     pub const CLEAR_BONDS: u8 = 0x21;
     pub const OPEN_PAIRING_WINDOW: u8 = 0x22;
+    pub const SET_TEST_MODE: u8 = 0x23;
 }
 
 pub mod status {

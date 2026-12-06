@@ -34,6 +34,17 @@ void OutputManager::setTransport(HidTransport* transport) {
   resetSession();
 }
 
+void OutputManager::setSuppressed(bool on) {
+  if (on == suppressed_) return;
+  if (on && transport_ && transport_->ready()) {
+    transport_->sendKeyboard(kNeutralKeyboard);
+    if (transport_->ready()) transport_->sendMouse(0, 0, 0);
+  }
+  state_.clearAll();
+  resetSession();
+  suppressed_ = on;
+}
+
 void OutputManager::transportLost() {
   state_.clearAll();
   resetSession();
@@ -41,6 +52,10 @@ void OutputManager::transportLost() {
 
 void OutputManager::update() {
   int8_t v = 0, h = 0;
+  if (suppressed_) {
+    state_.takeScroll(v, h);  // test mode: discard, never deliver later
+    return;
+  }
   if (state_.takeScroll(v, h)) {
     pendingWheel_ = clamp127(static_cast<int32_t>(pendingWheel_) + v);
     pendingPan_ = clamp127(static_cast<int32_t>(pendingPan_) + h);

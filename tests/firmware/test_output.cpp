@@ -229,6 +229,47 @@ static void release_alone_never_wakes_the_host() {
   CHECK(r.t.wakeRequests == 0);
 }
 
+// --- Test mode (pedals report to the configurator but send nothing) --------
+
+static void test_mode_sends_nothing() {
+  Rig r(cfg(keyAction(h::kKeyLeftShift), mouseButtonAction(h::kMouseLeft), scrollAction(-2)));
+  r.settle(); r.t.log.clear();
+  r.o.setSuppressed(true);
+  r.settle();
+  r.t.log.clear();
+  PedalTransitions all; all.pressedMask = 0x7;
+  r.e.apply(all); r.settle(20);
+  PedalTransitions rel; rel.releasedMask = 0x7;
+  r.e.apply(rel); r.settle(20);
+  CHECK(r.t.log.empty() && r.t.wakeRequests == 0);
+}
+
+static void entering_test_mode_releases_held_keys() {
+  Rig r(cfg(keyAction(h::kKeyLeftShift), noAction(), noAction()));
+  r.settle();
+  r.e.apply(press(0)); r.settle();
+  r.t.log.clear();
+  r.o.setSuppressed(true);               // Shift is down on the computer right now
+  CHECK(!r.t.log.empty() && neutralKb(r.t.log[0]));
+  r.settle(20);
+  CHECK(r.t.log.size() <= 2);            // the release, then silence
+}
+
+static void leaving_test_mode_starts_neutral_and_does_not_repress() {
+  Rig r(cfg(keyAction(h::kKeyLeftShift), noAction(), scrollAction(1)));
+  r.settle();
+  r.o.setSuppressed(true);
+  r.e.apply(press(0)); r.e.apply(press(2)); r.settle();   // pedal held + scroll while testing
+  r.t.log.clear();
+  r.o.setSuppressed(false);
+  r.settle(20);
+  CHECK(r.t.log.size() == 2 && neutralKb(r.t.log[0]) && neutralMouse(r.t.log[1]));  // no Shift, no queued scroll
+  r.e.apply(release(0)); r.settle();
+  CHECK(r.t.log.size() == 2);
+  r.e.apply(press(0)); r.settle();       // the next real press works
+  CHECK(r.t.log.size() == 3 && r.t.log[2].kb.modifiers == h::kModLeftShift);
+}
+
 int main() {
   RUN(starts_with_neutral_keyboard_then_mouse);
   RUN(key_press_and_release_sent_once_each);
@@ -244,5 +285,8 @@ int main() {
   RUN(no_transport_is_safe);
   RUN(press_while_host_asleep_requests_wake);
   RUN(release_alone_never_wakes_the_host);
+  RUN(test_mode_sends_nothing);
+  RUN(entering_test_mode_releases_held_keys);
+  RUN(leaving_test_mode_starts_neutral_and_does_not_repress);
   FINISH("output");
 }

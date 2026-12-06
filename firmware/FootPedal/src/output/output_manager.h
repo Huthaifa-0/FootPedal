@@ -30,6 +30,13 @@ class OutputManager {
   // presses again.
   void transportLost();
 
+  // Test mode: pedals keep being tracked (the configurator shows them) but
+  // nothing is sent to the computer. Entering sends all-released first so no
+  // key stays down; leaving starts from neutral and does not re-press pedals
+  // that happen to be held, nor deliver scrolling made while testing.
+  void setSuppressed(bool on);
+  bool suppressed() const { return suppressed_; }
+
   // Call every loop iteration.
   void update();
 
@@ -44,6 +51,7 @@ class OutputManager {
   bool mouseResync_;
   int16_t pendingWheel_;
   int16_t pendingPan_;
+  bool suppressed_ = false;
 };
 
 }  // namespace footpedal

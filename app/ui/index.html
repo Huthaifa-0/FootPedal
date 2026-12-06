@@ -60,8 +60,14 @@
       <section class="history" aria-labelledby="h-history">
         <div class="history-header">
           <h2 id="h-history" class="small-heading">Recent input</h2>
-          <button type="button" id="history-clear" class="text-button muted">Clear</button>
+          <div class="history-tools">
+            <div class="check compact">
+              <input type="checkbox" id="test-mode"><label for="test-mode">Test without sending keys</label>
+            </div>
+            <button type="button" id="history-clear" class="text-button muted">Clear</button>
+          </div>
         </div>
+        <p id="test-mode-notice" class="notice" hidden>Test mode: the pedals are not sending anything to your computer. It switches off by itself when you untick it or close this app.</p>
         <p id="history-empty" class="muted-text">No input yet</p>
         <ol id="history-list" class="history-list" aria-label="Recent pedal presses, newest first"></ol>
       </section>

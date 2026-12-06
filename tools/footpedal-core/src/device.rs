@@ -66,6 +66,8 @@ pub struct Status {
     /// Seconds left in the Bluetooth pairing window (0 = closed). Firmware
     /// before m8 does not report it (always 0).
     pub pairing_seconds_left: u16,
+    /// Pedals are not sending anything to the computer (firmware m8+).
+    pub test_mode: bool,
 }
 
 pub struct CommitResult {
@@ -245,6 +247,7 @@ impl Device {
             battery: p[15],
             uptime_ms: u32::from_le_bytes([p[16], p[17], p[18], p[19]]),
             pairing_seconds_left: if p.len() >= 22 { u16::from_le_bytes([p[20], p[21]]) } else { 0 },
+            test_mode: p.len() >= 23 && p[22] != 0,
         })
     }
 
@@ -310,6 +313,18 @@ impl Device {
             bail!("unexpected OPEN_PAIRING_WINDOW response");
         }
         Ok(u16::from_le_bytes([p[0], p[1]]))
+    }
+
+    /// Test mode: the pedals report to this connection but send nothing to
+    /// the computer. It is a lease: renew it (call again with `true`) within
+    /// the returned number of seconds, or it switches itself off. It also
+    /// switches off when this connection closes.
+    pub fn set_test_mode(&mut self, on: bool) -> Result<(bool, u8)> {
+        let p = self.request(cmd::SET_TEST_MODE, &[on as u8])?;
+        if p.len() < 2 {
+            bail!("unexpected SET_TEST_MODE response");
+        }
+        Ok((p[0] != 0, p[1]))
     }
 
     pub fn clear_bonds(&mut self) -> Result<()> {

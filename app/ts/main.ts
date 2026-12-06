@@ -16,6 +16,7 @@ interface ConfigView { pedals: PedalView[]; saved_on_device: boolean; save_numbe
 interface Overview {
   port: string; firmware: string; protocol: number; transport: string; usb_connected: boolean;
   bluetooth: string; settings: string; battery: number | null; pairing_seconds_left: number;
+  test_mode: boolean;
 }
 interface KeyChoice { group: string; name: string; usage: number; }
 interface Catalog { keys: KeyChoice[]; modifiers: [string, number][]; }
@@ -56,6 +57,8 @@ let pressed: boolean[] = [false, false, false];
 let editing: number | null = null;      // pedal index open in the assign dialog
 let connected = false;
 let inputLog: InputRecord[] = [];
+let testMode = false;
+let testModeTimer: number | undefined;
 
 // ---------------------------------------------------------------- labels
 
@@ -267,6 +270,8 @@ async function poll(): Promise<void> {
     if (connected) {
       connected = false;
       pressed = [false, false, false];
+      window.clearInterval(testModeTimer);
+      showTestMode(false);   // the FootPedal ends test mode when the connection closes
       setConnection(false, "Offline");
       setMessage("message", "The FootPedal was disconnected. Connect it with a USB data cable.", true);
       renderAssignments();
@@ -274,6 +279,31 @@ async function poll(): Promise<void> {
     delay = 1500;
   }
   window.setTimeout(() => void poll(), delay);
+}
+
+// ---------------------------------------------------------------- test mode
+
+function showTestMode(on: boolean): void {
+  testMode = on;
+  $<HTMLInputElement>("test-mode").checked = on;
+  $("test-mode-notice").hidden = !on;
+}
+
+async function setTestMode(on: boolean): Promise<void> {
+  window.clearInterval(testModeTimer);
+  testModeTimer = undefined;
+  try {
+    const now = await invoke<boolean>("set_test_mode", { on });
+    showTestMode(now);
+    announce(now ? "Test mode on. The pedals are not sending anything to your computer." : "Test mode off. The pedals work normally again.");
+    // The FootPedal switches test mode off after 30 s unless renewed.
+    if (now) testModeTimer = window.setInterval(() => {
+      void invoke<boolean>("set_test_mode", { on: true }).then(showTestMode).catch(() => showTestMode(false));
+    }, 10000);
+  } catch (e) {
+    showTestMode(false);
+    setMessage("message", `Test mode could not be changed. ${String(e)}`, true);
+  }
 }
 
 // ---------------------------------------------------------------- assign dialog
@@ -570,6 +600,7 @@ async function start(): Promise<void> {
     $("history-clear").focus();
   });
 
+  $<HTMLInputElement>("test-mode").addEventListener("change", (e) => void setTestMode((e.target as HTMLInputElement).checked));
   $("settings-open").addEventListener("click", () => void openSettings());
   $("settings-close").addEventListener("click", closeSettings);
   $("settings-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeSettings(); });

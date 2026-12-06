@@ -133,6 +133,7 @@ frame. After 3 attempts it should report the device as not responding.
 | 0x20 | `RESET_CONFIG` | ASCII `RESET` (confirmation) | same as `COMMIT_CONFIG` |
 | 0x21 | `CLEAR_BONDS` | ASCII `CLEAR` (confirmation) | none |
 | 0x22 | `OPEN_PAIRING_WINDOW` | none | `seconds` u16: how long a new Bluetooth computer may pair (since firmware m8) |
+| 0x23 | `SET_TEST_MODE` | `on` u8 (0 or 1) | `on` u8, `lease_seconds` u8 (30). While on, the pedals send nothing to the computer. It is a lease: the host must send `on=1` again within 30 s, or it switches itself off. It also switches off when this channel closes. Entering it releases anything held; leaving it never presses again a pedal that happens to be held (since firmware m8) |
 
 The configuration bytes use the **storage record format 1** (40 bytes) from
 `docs/ARCHITECTURE.md` (magic, versions, length, sequence, CRC-32, and three
@@ -154,7 +155,7 @@ are in use and nothing is stored.
 | 2 | capability bits: 0 = USB HID, 1 = BLE HID, 2 = BLE configuration, 3 = battery reporting |
 | 2 | reserved (0) |
 
-### 4.2 `GET_STATUS` response (22 bytes; 20 before firmware m8)
+### 4.2 `GET_STATUS` response (23 bytes; 20 before firmware m8)
 
 | Size | Field |
 |---|---|
@@ -173,6 +174,7 @@ are in use and nothing is stored.
 | 1 | battery percent (0xFF = unknown) |
 | 4 | uptime in ms |
 | 2 | seconds left in the Bluetooth pairing window (0 = closed). Added in m8; hosts must accept 20-byte responses from older firmware |
+| 1 | test mode on (1) or off (0). Added in m8 |
 
 ### 4.3 Update flow
 

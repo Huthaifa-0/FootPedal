@@ -55,6 +55,11 @@ class DeviceProtocolHooks : public ProtocolHooks {
   void applyConfig(const DeviceConfig& config) override { mapping.setConfig(config); }
   bool clearBonds() override { bleTransport.clearBonds(); return true; }
   uint16_t openPairingWindow() override { return bleTransport.openPairingWindow(millis()); }
+  void setTestMode(const void* who, bool on) override;
+  bool testMode() const { return testModeOwners_ != 0; }
+
+ private:
+  uint8_t testModeOwners_ = 0;  // bit 0: USB serial engine, bit 1: BLE engine
 };
 static DeviceProtocolHooks protocolHooks;
 // One engine per channel; the lock lets only one of them stage an update.
@@ -233,6 +238,8 @@ static void printBanner() {
   diag().print(bleTransport.bonded() ? 1 : 0);
   diag().print(F(" trusted="));
   diag().println(bleTransport.trusted() ? 1 : 0);
+  diag().print(F("Test mode (nothing sent): "));
+  diag().println(protocolHooks.testMode() ? F("on") : F("off"));
   diag().print(F("Bluetooth pairing window: "));
   const uint16_t pairSecs = bleTransport.pairingSecondsLeft(millis());
   if (pairSecs) {
@@ -381,6 +388,13 @@ void DeviceProtocolHooks::fillStatus(DeviceStatusInfo& info) {
   info.batteryPercent = 0xFF;  // Milestone 9
   info.uptimeMs = millis();
   info.pairingSecondsLeft = bleTransport.pairingSecondsLeft(millis());
+  info.testMode = testMode();
+}
+
+void DeviceProtocolHooks::setTestMode(const void* who, bool on) {
+  const uint8_t bit = (who == &bleProtocol) ? 2 : 1;
+  testModeOwners_ = on ? (testModeOwners_ | bit) : (testModeOwners_ & ~bit);
+  output.setSuppressed(testModeOwners_ != 0);
 }
 
 // Feed received bytes to the protocol channel and handle a closed connection.
