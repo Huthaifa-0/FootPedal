@@ -12,14 +12,14 @@ reads HIGH and a pressed switch reads LOW. No external resistors are needed.
 
 | Pedal | XIAO pin | Other terminal |
 |---|---|---|
-| Pedal 1 | D0 | GND |
-| Pedal 2 | D1 | GND |
-| Pedal 3 | D2 | GND |
+| Pedal 1 | D2 | GND |
+| Pedal 2 | D0 | GND |
+| Pedal 3 | D1 | GND |
 
 ```text
-XIAO D0 ----[ normally-open switch ]---- GND
-XIAO D1 ----[ normally-open switch ]---- GND
-XIAO D2 ----[ normally-open switch ]---- GND
+XIAO D2 ----[ pedal 1 switch, normally open ]---- GND
+XIAO D0 ----[ pedal 2 switch, normally open ]---- GND
+XIAO D1 ----[ pedal 3 switch, normally open ]---- GND
 ```
 
 ### Pad locations

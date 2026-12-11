@@ -4,8 +4,13 @@
 namespace footpedal {
 
 namespace {
-const uint8_t kPedalPins[kPedalCount] = {D0, D1, D2};
+// Pedal 1, 2, 3 in order. Matches how the prototype's switches are wired
+// (docs/HARDWARE.md); change it here if the wiring changes.
+const uint8_t kPedalPins[kPedalCount] = {D2, D0, D1};
+const char* const kPedalPinNames[kPedalCount] = {"D2", "D0", "D1"};  // keep in step
 }
+
+const char* pedalPinName(uint8_t index) { return index < kPedalCount ? kPedalPinNames[index] : "?"; }
 
 void PedalInput::begin(uint32_t nowMs) {
   for (uint8_t i = 0; i < kPedalCount; ++i) pinMode(kPedalPins[i], INPUT_PULLUP);  // Pressed reads LOW.

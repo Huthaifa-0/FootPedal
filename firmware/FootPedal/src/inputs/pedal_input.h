@@ -9,6 +9,9 @@ constexpr uint8_t kPedalCount = 3;
 constexpr uint16_t kDefaultDebounceMs = 20;  // Initial value; tune on real switches.
 
 // Bit i is set when pedal i+1 changed this poll.
+// Board pin name ("D2") wired to pedal index (0-based), for diagnostics.
+const char* pedalPinName(uint8_t index);
+
 struct PedalTransitions {
   uint8_t pressedMask = 0;
   uint8_t releasedMask = 0;

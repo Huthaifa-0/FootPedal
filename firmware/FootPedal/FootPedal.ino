@@ -257,6 +257,14 @@ static void printBanner() {
   diag().print(digitalRead(D1));
   diag().print(F(" D2="));
   diag().println(digitalRead(D2));
+  diag().print(F("Pedal wiring:"));
+  for (uint8_t i = 0; i < kPedalCount; ++i) {
+    diag().print(F(" pedal "));
+    diag().print(i + 1);
+    diag().print('=');
+    diag().print(pedalPinName(i));
+  }
+  diag().println();
 }
 
 // Serial self-test (diagnostics builds only). One command per loop pass:
