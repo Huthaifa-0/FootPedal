@@ -98,7 +98,7 @@ def main():
         end = time.monotonic() + 20
         while time.monotonic() < end:
             b = banner(port)
-            if "secured=1" in b.get("BLE host", ""):
+            if "trusted=1" in b.get("BLE host", ""):
                 break
             time.sleep(0.5)
         for k in ("FootPedal (M5", "Active transport", "USB host", "BLE host"):
@@ -106,8 +106,8 @@ def main():
                 if key.startswith(k):
                     print(f"  board: {key}: {val}")
         check("USB is the active transport while a USB host is mounted", b.get("Active transport") == "USB")
-        check("BLE host connected and encrypted at the same time", "secured=1" in b.get("BLE host", ""))
-        if "secured=1" not in b.get("BLE host", ""):
+        check("BLE host connected, encrypted and trusted at the same time", "trusted=1" in b.get("BLE host", ""))
+        if "trusted=1" not in b.get("BLE host", ""):
             return 1
 
         cycles(port, 10, "USB active", "USB", "BLE")

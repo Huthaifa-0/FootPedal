@@ -3,7 +3,7 @@
 
 use footpedal_core::{actions, device, protocol};
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 
@@ -29,6 +29,9 @@ COMMANDS:
   clear-bonds --yes           Forget all paired Bluetooth computers
   conformance                 Run protocol checks against the device
                               (changes settings temporarily, then restores them)
+  test-mode-check             Turn test mode on, then act like a frozen app
+                              (never renew it) and time how long until the
+                              pedal ends it by itself (expected: about 30 s)
 
 PEDAL is 1, 2 or 3. ACTION is one of:
   none | key:<KEYS> | mouse:<BUTTON> | scroll:<V>[,<H>]
@@ -102,6 +105,7 @@ fn run() -> Result<()> {
             println!("Capabilities:      {}", caps.join(", "));
         }
         "status" => print_status(&dev.status()?),
+        "test-mode-check" => test_mode_check(&mut dev)?,
         "show" => {
             let (cfg, _) = dev.get_config()?;
             let st = dev.status()?;
@@ -181,6 +185,42 @@ fn describe_pedal(p: &Pedal) -> String {
 fn print_config(cfg: &Config) {
     for (i, p) in cfg.pedals.iter().enumerate() {
         println!("Pedal {}: {}", i + 1, describe_pedal(p));
+    }
+}
+
+/// Stand in for a configurator that froze with test mode on: turn it on once,
+/// never renew it, and watch (status reads do not renew it) until the pedal
+/// ends it by itself.
+fn test_mode_check(dev: &mut Device) -> Result<()> {
+    let (on, lease) = dev.set_test_mode(true)?;
+    if !on {
+        bail!("the pedal did not enter test mode");
+    }
+    let start = Instant::now();
+    println!("Test mode on (the pedal says it ends after {lease} s without renewal). Not renewing it.");
+    println!("Press pedals now if you like: they should show below but send nothing.");
+    let mut last_pressed = u8::MAX;
+    loop {
+        std::thread::sleep(Duration::from_millis(250));
+        let s = dev.status()?;
+        let t = start.elapsed().as_secs_f64();
+        if s.pedals_pressed != last_pressed {
+            let p: Vec<String> = (0..3).filter(|i| s.pedals_pressed & (1 << i) != 0).map(|i| format!("{}", i + 1)).collect();
+            println!("{t:5.1} s  pedals pressed: {}", if p.is_empty() { "none".into() } else { p.join(", ") });
+            last_pressed = s.pedals_pressed;
+        }
+        if !s.test_mode {
+            println!("{t:5.1} s  test mode ended by itself; pedals send normally again");
+            if t < lease as f64 - 1.0 || t > lease as f64 + 2.0 {
+                bail!("ended after {t:.1} s, expected about {lease} s");
+            }
+            println!("PASS: ended after {t:.1} s (expected about {lease} s)");
+            return Ok(());
+        }
+        if t > lease as f64 + 10.0 {
+            dev.set_test_mode(false).ok();
+            bail!("still in test mode after {t:.0} s; switched it off");
+        }
     }
 }
 
