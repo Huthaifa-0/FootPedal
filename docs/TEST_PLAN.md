@@ -42,7 +42,8 @@ Flash the diagnostics build first (`tools/build_firmware.sh --diagnostics
 
 | # | Check | Expected |
 |---|---|---|
-| N1 | Hold pedal 1 (jumper D0 to GND) while plugging in USB, then release | No Shift on the computer at any point. The next press works normally |
+| N0 | Pedal order (pins remapped to D2, D0, D1 on 2026-12-07): press each pedal in turn, with the app open | The app highlights the pedal with the same number. The diagnostics report's "Pedal wiring" line says pedal 1=D2 pedal 2=D0 pedal 3=D1 |
+| N1 | Hold pedal 1 (D2 to GND) while plugging in USB, then release | No Shift on the computer at any point. The next press works normally |
 | N2 | Hold pedals 1 and 3 while powering up | Banner: "Bluetooth pairing window: 120 s left". FootPedal appears in a second computer's Bluetooth list. It pairs and types. The window closes after that pairing |
 | N3 | A second computer tries to pair with the window closed | Pairing fails, or connects then drops. No keystrokes reach it. No new bond stays stored (status shows it isn't connected) |
 | N4 | The already-paired Mac reconnects with the window closed | Reconnects and types as before (switching self-test passes) |
@@ -82,4 +83,8 @@ Run sections 2 and 3, plus the accessibility plan, on each of the following:
 
 | Date | Firmware | OS | Checks | Result |
 |---|---|---|---|---|
+| 2026-12-09 | m8-dev | macOS 26.0 | N9 (part), pedal Shift with the built-in keyboard | Frozen-app lease passed: `footpedal test-mode-check` saw test mode end by itself after 30.2 s. Found a macOS limit: holding pedal 1 (Shift) and typing on the MacBook's own keyboard gives lowercase. A recording showed the pedal hold Shift down (Mac saw it down for 2.2 s), then the Mac dropped it at the exact moment of the first keypress on the other keyboard, with no release from the pedal. macOS keeps modifier keys per keyboard, so the pedal cannot fix this from the firmware. The ticked/unticked/quit steps of N9 still need redoing without relying on typing on another keyboard |
+| 2026-12-09 | m8-dev | macOS 26.0 | N0 | Passed. Flashed the remapped diagnostics build; the report shows pedal 1=D2 pedal 2=D0 pedal 3=D1, and each pedal lit its own number in the app. BLE reconnected without re-pairing |
+| 2026-12-07 | m8-dev | macOS 26.0 | App, first run with the pedal | Pedal numbers were shifted: the switch labelled pedal 1 is wired to D2 and pedal 2 to D0. The firmware was changed to match the wiring (pedal 1=D2, 2=D0, 3=D1); flashing and N0 are still to do |
+| 2026-12-07 | m8-dev | macOS 26.0 | H1–H5, N4, N5, N6 | All passed. The first H1 run straight after flashing failed the 1.5 s hold checks (3/9); three later runs passed 9/9. N6: the Mac paired under m7 used configuration over BLE without re-pairing |
 | 2026-12-02 | m7-dev | macOS 26.0 | H1–H5 | All passed |
