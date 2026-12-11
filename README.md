@@ -5,6 +5,65 @@ XIAO nRF52840. It acts as a standard USB or Bluetooth keyboard and mouse, keeps
 its mappings on the device, and can be configured with an optional desktop app.
 You don't need the app to use the pedals.
 
+## Run the app (quick start)
+
+The desktop app lets you see the pedals and change what each one does. These
+steps are for a Mac; they take about 10 minutes the first time, mostly
+waiting for the build.
+
+**1. Install the tools (once).** You need Xcode's command-line tools, Rust and
+Node. In Terminal:
+
+```bash
+xcode-select --install
+```
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Install Node (version 26 or newer) from [nodejs.org](https://nodejs.org), then
+close and reopen Terminal.
+
+**2. Get the code.**
+
+```bash
+git clone https://github.com/Huthaifa-0/FootPedal.git
+```
+
+```bash
+cd FootPedal
+```
+
+**3. Build and open the app.**
+
+```bash
+tools/run_app.sh
+```
+
+The first time it builds the app (several minutes), then opens it. After
+that, the same command opens it straight away, and rebuilds by itself only
+when you've pulled new code. The app it opens is
+`app/src-tauri/target/release/bundle/macos/FootPedal.app`; drag it into
+Applications if you want it in Launchpad.
+
+**4. Connect the pedal.** Plug it in with a USB cable that carries data (some
+cables only charge). The app finds it by itself and shows each pedal light up
+as you press it. Close any other program using the pedal (a serial monitor,
+the `footpedal` command-line tool) or the app can't reach it.
+
+**Stuck?**
+
+| You see | Do this |
+|---|---|
+| `command not found: npm` or `cargo` | Close and reopen Terminal after installing Node or Rust |
+| The app says it can't find the FootPedal | Try another USB cable, and quit other programs using the pedal |
+| Pedal numbers in the app don't match your pedals | The pedal needs the latest firmware: see [Building the firmware](#building-the-firmware) |
+| Holding a pedal set to Shift doesn't make capitals on the Mac's own keyboard | Known macOS limit, fix in progress: see [docs/superpowers/specs](docs/superpowers/specs/2026-12-09-mac-modifier-helper-design.md) |
+
+For working on the app's code, `npm run tauri dev` (in `app/`) opens it with
+live reloading instead of building it.
+
 ## Status
 
 | Milestone | State |
@@ -17,7 +76,7 @@ You don't need the app to use the pedals.
 | 5 — Automatic USB/BLE switching | Done: verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
 | 6 — On-device configuration storage | Done: verified on hardware (18/18 self-test) |
 | 7 — Configuration protocol | Done over USB serial (19/19 conformance) and BLE GATT (9/9 + 4/4 cross-channel on macOS). Bluetooth pairing window and trusted-computer rule added (host-tested; hardware check pending) |
-| 8 — Accessible desktop configurator | In progress: single-screen Tauri app styled after Lea's Figma design (live held states, recent input, assign/settings dialogs), checked in a browser against a fake backend, with bundled Inter/Roboto Mono fonts and a "Test without sending keys" mode; connects by USB or, failing that, Bluetooth; not yet run against the real pedal |
+| 8 — Accessible desktop configurator | In progress: single-screen Tauri app styled after Lea's Figma design (live held states, recent input, assign/settings dialogs, "Test without sending keys" mode); connects by USB or, failing that, Bluetooth. First runs with the real pedal done on macOS (pedal order verified); Bluetooth keystrokes and the Mac modifier helper are open issues |
 | 9 — Battery and enclosure | Not started |
 | 10 — Release readiness | Not started |
 
@@ -98,16 +157,9 @@ sudo usermod -aG dialout "$USER"
 
 ## The desktop configurator
 
-To build and run it, from `app/` (it needs Node and Rust; Tauri's crates and
-npm tools are pinned in `app/package-lock.json` and `app/src-tauri/Cargo.lock`):
-
-```bash
-npm install
-```
-
-```bash
-npm run tauri dev
-```
+See [Run the app (quick start)](#run-the-app-quick-start) at the top. Tauri's
+crates and npm tools are pinned in `app/package-lock.json` and
+`app/src-tauri/Cargo.lock`.
 
 ## Tests
 
