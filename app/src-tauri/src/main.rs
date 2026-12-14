@@ -8,6 +8,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod helper;
+
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -226,6 +228,7 @@ async fn overview(app: tauri::AppHandle) -> Result<Overview, String> {
             },
             usb_connected: s.usb_mounted,
             bluetooth: match (s.ble_connected, s.ble_secured) {
+                _ if s.bluetooth_switch_off => "Off (switch)".into(),
                 (false, _) => "Not connected".into(),
                 (true, false) => "Connecting".into(),
                 (true, true) => if s.ble_bonded { "Connected and paired".into() } else { "Connected".into() },
@@ -323,7 +326,11 @@ fn main() {
             clear_bluetooth_pairings,
             open_pairing_window,
             set_test_mode,
-            key_catalog
+            key_catalog,
+            helper::helper_status,
+            helper::helper_set_enabled,
+            helper::helper_request_permissions,
+            helper::helper_open_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running the FootPedal configurator");

@@ -57,6 +57,7 @@ struct DeviceStatusInfo {
   uint32_t uptimeMs;
   uint16_t pairingSecondsLeft;  // 0 when the Bluetooth pairing window is closed
   bool testMode;                // pedals are not sending anything to the computer
+  bool bluetoothSwitchOff;      // the power switch (D3) has Bluetooth off
 };
 
 class ProtocolHooks {

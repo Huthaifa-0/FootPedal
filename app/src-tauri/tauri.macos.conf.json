@@ -1,0 +1,15 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "npm run build:ui && ../tools/build_mac_helper.sh ../build/mac-helper"
+  },
+  "bundle": {
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "signingIdentity": "-",
+      "files": {
+        "Library/LoginItems/FootPedal Helper.app": "../../build/mac-helper/FootPedal Helper.app"
+      }
+    }
+  }
+}

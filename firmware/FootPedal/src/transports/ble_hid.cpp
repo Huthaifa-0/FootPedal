@@ -22,6 +22,7 @@ volatile bool g_newPeerAccepted = false;      // a computer paired in the window
 
 PairingPolicy g_policy;
 bool g_advertisingDiscoverable = false;
+bool g_enabled = true;  // power switch
 
 GattPeerTable g_gattPeers;
 const char* const kGattPeersPath = "/footpedal/gatt_peers.bin";
@@ -156,7 +157,8 @@ void BleHidTransport::service(uint32_t nowMs) {
   const bool open = g_policy.windowOpen(nowMs);
   if (open != g_advertisingDiscoverable) {
     configureAdvertising(open);
-    if (!connected()) Bluefruit.Advertising.start(0);  // else restarts on disconnect
+    // Off by the power switch: advertising stays stopped.
+    if (g_enabled && !connected()) Bluefruit.Advertising.start(0);  // else restarts on disconnect
   }
 
   BLEConnection* c = currentConnection();
@@ -203,12 +205,29 @@ bool BleHidTransport::trusted() { return currentConnection() != nullptr && g_pol
 
 bool BleHidTransport::connected() { return currentConnection() != nullptr; }
 
+void BleHidTransport::setEnabled(bool on) {
+  if (on == g_enabled) return;
+  g_enabled = on;
+  if (on) {
+    Bluefruit.Advertising.restartOnDisconnect(true);
+    Bluefruit.Advertising.start(0);
+  } else {
+    Bluefruit.Advertising.restartOnDisconnect(false);
+    Bluefruit.Advertising.stop();
+    const uint16_t h = g_connHandle;
+    if (h != BLE_CONN_HANDLE_INVALID) Bluefruit.disconnect(h);
+  }
+}
+
+bool BleHidTransport::enabled() const { return g_enabled; }
+
 bool BleHidTransport::bonded() {
   BLEConnection* c = currentConnection();
   return c && c->bonded();
 }
 
 bool BleHidTransport::hostReady() {
+  if (!g_enabled) return false;  // switched off: never chosen for output, even while disconnecting
   BLEConnection* c = currentConnection();
   return c && c->secured() && g_policy.trusted();
 }

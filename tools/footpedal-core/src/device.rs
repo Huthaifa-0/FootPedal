@@ -68,6 +68,9 @@ pub struct Status {
     pub pairing_seconds_left: u16,
     /// Pedals are not sending anything to the computer (firmware m8+).
     pub test_mode: bool,
+    /// The power switch has Bluetooth off (firmware m9+; older firmware
+    /// reports false).
+    pub bluetooth_switch_off: bool,
 }
 
 pub struct CommitResult {
@@ -326,6 +329,7 @@ impl Device {
             uptime_ms: u32::from_le_bytes([p[16], p[17], p[18], p[19]]),
             pairing_seconds_left: if p.len() >= 22 { u16::from_le_bytes([p[20], p[21]]) } else { 0 },
             test_mode: p.len() >= 23 && p[22] != 0,
+            bluetooth_switch_off: p.len() >= 24 && p[23] != 0,
         })
     }
 
@@ -426,6 +430,8 @@ mod tests {
         validated: bool,
         saves: u32,
         test_mode: bool,
+        bluetooth_switch_off: bool,
+        status_len: usize,
         drop_next_response: bool,
         last: Option<(u8, u8, Vec<u8>)>,
         out: VecDeque<Vec<u8>>,
@@ -462,8 +468,13 @@ mod tests {
                     reply(&req, 0, p)
                 }
                 cmd::GET_STATUS => {
-                    let mut p = vec![0u8; 23];
-                    p[22] = s.test_mode as u8;
+                    let mut p = vec![0u8; if s.status_len == 0 { 24 } else { s.status_len }];
+                    if p.len() > 22 {
+                        p[22] = s.test_mode as u8;
+                    }
+                    if p.len() > 23 {
+                        p[23] = s.bluetooth_switch_off as u8;
+                    }
                     reply(&req, 0, p)
                 }
                 cmd::GET_CONFIG => {
@@ -582,5 +593,16 @@ mod tests {
         assert!(d.status().unwrap().test_mode);
         assert_eq!(d.set_test_mode(false).unwrap(), (false, 30));
         assert!(!d.status().unwrap().test_mode);
+    }
+
+    #[test]
+    fn bluetooth_switch_reported() {
+        let (mut d, s) = fake(56);
+        assert!(!d.status().unwrap().bluetooth_switch_off);
+        s.lock().unwrap().bluetooth_switch_off = true;
+        assert!(d.status().unwrap().bluetooth_switch_off);
+        // Firmware before the switch sends 23 bytes: reads as "on".
+        s.lock().unwrap().status_len = 23;
+        assert!(!d.status().unwrap().bluetooth_switch_off);
     }
 }

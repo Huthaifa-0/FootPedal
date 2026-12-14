@@ -155,7 +155,7 @@ are in use and nothing is stored.
 | 2 | capability bits: 0 = USB HID, 1 = BLE HID, 2 = BLE configuration, 3 = battery reporting |
 | 2 | reserved (0) |
 
-### 4.2 `GET_STATUS` response (23 bytes; 20 before firmware m8)
+### 4.2 `GET_STATUS` response (24 bytes; 23 before firmware m9, 20 before m8)
 
 | Size | Field |
 |---|---|
@@ -175,6 +175,7 @@ are in use and nothing is stored.
 | 4 | uptime in ms |
 | 2 | seconds left in the Bluetooth pairing window (0 = closed). Added in m8; hosts must accept 20-byte responses from older firmware |
 | 1 | test mode on (1) or off (0). Added in m8 |
+| 1 | Bluetooth switched off by the power switch on D3 (1) or on (0). Added in m9; hosts must accept 20- and 23-byte responses |
 
 ### 4.3 Update flow
 

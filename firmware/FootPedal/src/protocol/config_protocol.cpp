@@ -136,7 +136,8 @@ void ProtocolEngine::execute(const Frame& req, uint32_t nowMs, Frame& resp) {
       put32(p + 16, info.uptimeMs);
       put16(p + 20, info.pairingSecondsLeft);  // added in firmware m8; older hosts read 20 bytes
       p[22] = info.testMode ? 1 : 0;           // added in firmware m8
-      resp.length = 23;
+      p[23] = info.bluetoothSwitchOff ? 1 : 0; // added in firmware m9 (power switch)
+      resp.length = 24;
       break;
     }
 

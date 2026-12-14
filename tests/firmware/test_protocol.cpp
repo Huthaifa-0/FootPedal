@@ -89,11 +89,13 @@ class FakeHooks : public ProtocolHooks {
   int applied = 0;
   DeviceConfig lastApplied{};
   int bondsCleared = 0;
+  bool switchOff = false;
   void fillStatus(DeviceStatusInfo& i) override {
     i.activeTransport = 1; i.usbMounted = true; i.bleConnected = true; i.bleSecured = true;
     i.bleBonded = true; i.pedalsPressed = 0x5; i.batteryPercent = 0xFF; i.uptimeMs = 123456;
     i.pairingSecondsLeft = 0x0177;
     i.testMode = testModeOwners != 0;
+    i.bluetoothSwitchOff = switchOff;
   }
   void applyConfig(const DeviceConfig& c) override { ++applied; lastApplied = c; }
   bool clearBonds() override { ++bondsCleared; return true; }
@@ -167,9 +169,15 @@ static void device_info_and_status() {
         u16(f.payload + 22) == 0x3);
   r.engine.setBootSlotStatus(RecordStatus::Empty, RecordStatus::BadCrc);
   f = r.call(C::GetStatus);
-  CHECK(st(f) == S::Ok && f.length == 23);
+  CHECK(st(f) == S::Ok && f.length == 24);
   CHECK(f.payload[20] == 0x77 && f.payload[21] == 0x01);  // pairing window seconds left
-  CHECK(f.length == 23 && f.payload[22] == 0);             // test mode off
+  CHECK(f.payload[22] == 0);                               // test mode off
+  CHECK(f.payload[23] == 0);                               // Bluetooth switch on
+  r.hooks.switchOff = true;
+  f = r.call(C::GetStatus);
+  CHECK(f.length == 24 && f.payload[23] == 1);             // Bluetooth switch off
+  r.hooks.switchOff = false;
+  f = r.call(C::GetStatus);
   CHECK(f.payload[0] == 1 && f.payload[1] == 1 && f.payload[3] == 1 && f.payload[5] == 0 &&
         f.payload[6] == kNoSlot && f.payload[11] == static_cast<uint8_t>(RecordStatus::Empty) &&
         f.payload[12] == static_cast<uint8_t>(RecordStatus::BadCrc) && f.payload[13] == 0 &&
@@ -428,7 +436,7 @@ static void serial_channel_end_to_end() {
   in.insert(in.end(), in2.begin(), in2.end());  // two frames back to back
   for (uint8_t b : in) ch.onByte(b, r.now, out);
   size_t pos = 0; Frame a{}, b{};
-  CHECK(decodeResponse(out.bytes, pos, a) && a.requestId == 5 && a.status == 0 && a.length == 23);
+  CHECK(decodeResponse(out.bytes, pos, a) && a.requestId == 5 && a.status == 0 && a.length == 24);
   CHECK(decodeResponse(out.bytes, pos, b) && b.requestId == 6 && b.length == 26 && pos == out.bytes.size());
 
   // Corrupted frame -> ERR_BAD_FRAME; the stream stays in sync afterwards.

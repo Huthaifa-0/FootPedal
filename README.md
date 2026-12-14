@@ -59,7 +59,7 @@ the `footpedal` command-line tool) or the app can't reach it.
 | `command not found: npm` or `cargo` | Close and reopen Terminal after installing Node or Rust |
 | The app says it can't find the FootPedal | Try another USB cable, and quit other programs using the pedal |
 | Pedal numbers in the app don't match your pedals | The pedal needs the latest firmware: see [Building the firmware](#building-the-firmware) |
-| Holding a pedal set to Shift doesn't make capitals on the Mac's own keyboard | Known macOS limit, fix in progress: see [docs/superpowers/specs](docs/superpowers/specs/2026-12-09-mac-modifier-helper-design.md) |
+| Holding Shift on the pedal doesn't affect the Mac's own keyboard (or the other way round) | Known macOS limit. In the app, open Settings → "Use pedal keys with this Mac's keyboard", turn it on and give FootPedal Helper the two permissions it asks for ([how it works](docs/ARCHITECTURE.md#mac-helper-macos-only)) |
 
 For working on the app's code, `npm run tauri dev` (in `app/`) opens it with
 live reloading instead of building it.
@@ -76,7 +76,7 @@ live reloading instead of building it.
 | 5 — Automatic USB/BLE switching | Done: verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
 | 6 — On-device configuration storage | Done: verified on hardware (18/18 self-test) |
 | 7 — Configuration protocol | Done over USB serial (19/19 conformance) and BLE GATT (9/9 + 4/4 cross-channel on macOS). Bluetooth pairing window and trusted-computer rule added (host-tested; hardware check pending) |
-| 8 — Accessible desktop configurator | In progress: single-screen Tauri app styled after Lea's Figma design (live held states, recent input, assign/settings dialogs, "Test without sending keys" mode); connects by USB or, failing that, Bluetooth. First runs with the real pedal done on macOS (pedal order verified); Bluetooth keystrokes and the Mac modifier helper are open issues |
+| 8 — Accessible desktop configurator | In progress: single-screen Tauri app styled after Lea's Figma design (live held states, recent input, assign/settings dialogs, "Test without sending keys" mode); connects by USB or, failing that, Bluetooth. First runs with the real pedal done on macOS (pedal order verified); Mac modifier helper built (hardware checks M1–M9 to run); Bluetooth keystrokes still an open issue |
 | 9 — Battery and enclosure | Not started |
 | 10 — Release readiness | Not started |
 

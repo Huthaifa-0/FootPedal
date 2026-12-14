@@ -5,7 +5,8 @@
 #
 #   (always)    firmware logic tests on this computer (C++11, like the device),
 #               Rust tests (shared core, CLI, configurator backend) and the
-#               configurator's TypeScript type check
+#               configurator's TypeScript type check; on macOS also the
+#               Mac helper's logic tests (Swift)
 #   --firmware  also compile both firmware builds (production, diagnostics)
 #   --sanitize  run the firmware logic tests under ASan/UBSan as well
 #
@@ -40,6 +41,10 @@ step "Rust: CLI builds"
 (cd "$root/tools/footpedal-cli" && cargo build --offline --quiet)
 step "Rust: configurator backend"
 (cd "$root/app/src-tauri" && cargo test --quiet)
+if [ "$(uname)" = Darwin ]; then
+  step "Swift: Mac helper logic"
+  "$root/tools/build_mac_helper.sh" --test
+fi
 step "TypeScript: configurator UI"
 (cd "$root/app" && npm run --silent build:ui)
 

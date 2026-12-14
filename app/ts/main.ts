@@ -21,6 +21,7 @@ interface Overview {
 }
 interface KeyChoice { group: string; name: string; usage: number; }
 interface Catalog { keys: KeyChoice[]; modifiers: [string, number][]; }
+interface HelperStatus { available: boolean; enabled: boolean; running: boolean; inputMonitoring: boolean; accessibility: boolean; pedalSeen: boolean; }
 interface InputRecord { time: string; pedal: number; label: string; pressed: boolean; }
 
 interface Window {
@@ -525,6 +526,72 @@ async function reset(): Promise<void> {
   renderAssignments();
 }
 
+// ---------------------------------------------------------------- Mac helper
+
+// macOS applies a modifier only to keys of the keyboard that holds it, so the
+// FootPedal Helper (mac-helper/) adds the pedal's held modifiers to every
+// keyboard. Shown on a Mac only.
+const isMac = navigator.platform.startsWith("Mac");
+let helperTimer = 0;
+let helperBusy = false;
+
+function helperText(s: HelperStatus): string {
+  if (!s.enabled) return "Off.";
+  if (!s.running) return "Turned on but not running. Turn it off and on again.";
+  const missing: string[] = [];
+  if (!s.inputMonitoring) missing.push("Input Monitoring");
+  if (!s.accessibility) missing.push("Accessibility");
+  if (missing.length) return `Needs permission: ${missing.join(" and ")}.`;
+  return "On. Shift, Control, Option and Command now work across the pedal and every keyboard."
+    + (s.pedalSeen ? "" : " No FootPedal found right now.");
+}
+
+function renderHelper(s: HelperStatus): void {
+  $("helper-section").hidden = !isMac;
+  $("helper-unavailable").hidden = s.available;
+  $("helper-controls").hidden = !s.available;
+  if (!s.available) return;
+  $<HTMLInputElement>("helper-enabled").checked = s.enabled;
+  const text = helperText(s);
+  const status = $("helper-status");
+  if (status.textContent !== text) status.textContent = text;   // no repeat announcements
+  const needs = s.enabled && s.running && (!s.inputMonitoring || !s.accessibility);
+  $("helper-permissions").hidden = !needs;
+  $("helper-open-input").hidden = s.inputMonitoring;
+  $("helper-open-access").hidden = s.accessibility;
+}
+
+async function refreshHelper(): Promise<void> {
+  if (!isMac || helperBusy) return;   // an action in flight renders its own answer
+  try {
+    renderHelper(await invoke<HelperStatus>("helper_status"));
+  } catch (e) {
+    $("helper-section").hidden = false;
+    $("helper-status").textContent = String(e);
+  }
+}
+
+async function helperAction(cmd: string, args?: Record<string, unknown>): Promise<void> {
+  if (helperBusy) return;   // the box stays focusable; the running action re-renders it
+  helperBusy = true;
+  try {
+    renderHelper(await invoke<HelperStatus>(cmd, args));
+  } catch (e) {
+    setMessage("settings-message", String(e), true);
+  } finally {
+    helperBusy = false;
+    void refreshHelper();
+  }
+}
+
+async function openHelperSettings(pane: string): Promise<void> {
+  try {
+    await invoke("helper_open_settings", { pane });
+  } catch (e) {
+    setMessage("settings-message", String(e), true);
+  }
+}
+
 // ---------------------------------------------------------------- settings dialog
 
 async function openSettings(): Promise<void> {
@@ -532,10 +599,16 @@ async function openSettings(): Promise<void> {
   $<HTMLDialogElement>("settings-dialog").showModal();
   $("settings-title").setAttribute("tabindex", "-1");
   $("settings-title").focus();
+  if (isMac) {
+    window.clearInterval(helperTimer);
+    helperTimer = window.setInterval(() => void refreshHelper(), 3000);
+    void refreshHelper();
+  }
   await refreshOverview();
 }
 
 function closeSettings(): void {
+  window.clearInterval(helperTimer);
   $<HTMLDialogElement>("settings-dialog").close();
   $("settings-open").focus();
 }
@@ -608,6 +681,14 @@ async function start(): Promise<void> {
   $("settings-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeSettings(); });
   $("pair-button").addEventListener("click", () => void pair());
   $("bonds-button").addEventListener("click", () => void forgetComputers());
+  $<HTMLInputElement>("helper-enabled").addEventListener("change", (e) =>
+    void helperAction("helper_set_enabled", { on: (e.target as HTMLInputElement).checked }));
+  $("helper-ask").addEventListener("click", () => void helperAction("helper_request_permissions"));
+  $("helper-open-input").addEventListener("click", () => void openHelperSettings("input-monitoring"));
+  $("helper-open-access").addEventListener("click", () => void openHelperSettings("accessibility"));
+  window.addEventListener("focus", () => {
+    if ($<HTMLDialogElement>("settings-dialog").open) void refreshHelper();
+  });
 
   try {
     catalog = await invoke<Catalog>("key_catalog");

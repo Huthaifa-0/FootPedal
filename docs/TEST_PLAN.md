@@ -21,7 +21,8 @@ tools/run_tests.sh --firmware --sanitize
 | `test_pairing` | Pairing window, trust rule in both event orders, rejection outside the window |
 | `test_gatt_peers` | Which bonded computers need a Service Changed indication |
 | Rust `footpedal-core` | Checksums, COBS, frames, record format, action specs, key catalogue |
-| Rust configurator backend | Converting between UI pedals and actions |
+| Rust configurator backend | Converting between UI pedals and actions; reading the Mac helper's answers, finding it in the app bundle, System Settings pages |
+| Swift Mac helper logic (macOS only) | Modifier key → flag mapping, per-device held keys (USB and Bluetooth at once), device removed while held, real modifiers never removed, tap re-enable |
 | TypeScript | Configurator UI type check (strict) |
 | Firmware builds | Production and diagnostics compile with no warnings; production contains no self-test code |
 
@@ -65,6 +66,42 @@ Flash the diagnostics build first (`tools/build_firmware.sh --diagnostics
 | W5 | Real USB unplug while held, with a battery | No stuck key. BLE takes over |
 | W6 | USB charger only (no computer), with a battery | BLE stays active |
 | W7 | 1000 press/release cycles per pedal | No missed or doubled events |
+
+## 3b. Hardware: Bluetooth power switch (D3)
+
+Flash the diagnostics build first; `?` prints the switch line.
+
+| # | Check | Expected |
+|---|---|---|
+| P1 | `?` report, switch both ways | `Power switch (D3)` line matches the switch label (if reversed, change `kPowerSwitchOnLevel` in `src/power/power_hw.h`) |
+| P2 | Battery only, switch off | Red LED blinks, Bluetooth disconnects on the computer, pedals do nothing |
+| P3 | Switch back on | Green blink, wakes within ~1 s, the computer reconnects without pairing again, keys work |
+| P4 | USB cable, switch off | Bluetooth off, pedals still type over USB; app Settings shows "Bluetooth: Off (switch)" |
+| P5 | Switch off with USB, then unplug USB | Sleeps; plugging USB back in wakes it (Bluetooth stays off while the switch is off) |
+| P6 | Hold a pedal (Shift) over Bluetooth, switch off | No stuck Shift on the computer |
+| P7 | Leave it off overnight on battery | Battery about the same next day (rough check until battery reporting) |
+
+## 3a. Hardware: Mac helper (macOS only)
+
+Build with `tools/run_app.sh` (the helper is bundled inside FootPedal.app).
+Turn it on in Settings → "Use pedal keys with this Mac's keyboard" and give
+FootPedal Helper both permissions. After a rebuild, macOS may forget the
+permissions (ad-hoc signing): turn them off and on again in System Settings.
+
+| # | Check | Expected |
+|---|---|---|
+| M1 | Hold pedal Shift over USB, type on the built-in keyboard (TextEdit) | Capitals. Release → lowercase straight away |
+| M2 | M1 over Bluetooth only (USB unplugged) | Same as M1 |
+| M3 | Unplug USB / turn the pedal off while holding Shift | No modifier stays: built-in typing is lowercase at once |
+| M4 | Tick "Test without sending keys", hold pedal Shift, type on the built-in keyboard | Lowercase: no modifier added |
+| M5 | Quit the configurator; then log out and in | Pedal Shift still works with the built-in keyboard, with no window open |
+| M6 | Untick the switch | Status "Off.", `pgrep FootPedalHelper` empty, FootPedal Helper gone from System Settings → General → Login Items |
+| M7 | Turn off Accessibility (then Input Monitoring) for FootPedal Helper | Status names the missing permission; the buttons open the right System Settings page |
+| M8 | Pedals set to Control, Option, Command with built-in keys and trackpad clicks | Control-click opens a menu, Command-click adds to a selection, Option types special characters |
+| M9 | Type quickly on the built-in keyboard with the helper on | No noticeable delay |
+| M10 | Pedal set to a letter (e.g. C): hold Shift, then Command, on the built-in keyboard and press the pedal | Capital C, then Command-C (copies). Release the keyboard key → the pedal types a plain c |
+| M11 | Hold Shift on the built-in keyboard, click into a password field, release Shift there, click out | Typing is lowercase again within 2 s (Secure Input can hide the release) |
+| M12 | Turn Input Monitoring off for FootPedal Helper, then on again, without touching the app | Status shows the missing permission, then "On." within a few seconds; the helper restarts itself |
 
 ## 4. Operating systems
 

@@ -19,6 +19,13 @@ to **just work from login**, with nobody opening the app.
 
 ## Goals
 
+**Amended 2026-12-14 (user request): both directions.** Shift, Control,
+Option and Command held on *any* keyboard (the pedal, the built-in keyboard,
+an external one) apply to keys and clicks from every other one: pedal Shift +
+laptop letter, and laptop Shift or Command + a pedal key, both make the
+combination. This is how Windows and Linux already behave.
+
+
 - While a pedal holds Shift/Control/Option/Command, keys typed on any other
   keyboard on this Mac (and clicks from any mouse or trackpad) get that
   modifier, exactly as if the real key were held.
@@ -43,7 +50,7 @@ to **just work from login**, with nobody opening the app.
   applied. The helper never posts key events of its own; it only adds flags to
   events already passing through, so a dead helper cannot leave a key held.
 - **Looking like a keylogger.** The helper never records, stores, logs or sends
-  any keystroke. It reads only the pedal's modifier keys; other events are
+  any keystroke. It reads only modifier keys (Shift, Control, Option, Command) of keyboards; other events are
   touched only to OR in flags and are passed on unread.
 - **Making the pedal depend on the app.** Everything the pedal does today keeps
   working with the helper off or absent.
@@ -78,6 +85,16 @@ to **just work from login**, with nobody opening the app.
   per-device bitmask of held modifiers. The effective mask is the OR over all
   connected pedal devices. Device removal clears that device's bits.
   Requires **Input Monitoring** (`IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)`).
+  *Amended 2026-12-14:* the same watcher matches every keyboard (Generic
+  Desktop / Keyboard) as well as the pedal, so the effective mask is the OR of
+  held modifiers over all keyboards. Only usages 0xE0–0xE7 are delivered, so
+  letters are never read. Because a missed release would now stick a modifier
+  on every keyboard, the helper also (a) re-reads the current value of every
+  held modifier every 2 s and drops any that are up, (b) clears everything
+  when macOS Secure Input turns on or off (password fields) and when Input
+  Monitoring is lost. macOS does not tell a running process that Input
+  Monitoring was granted, so while it is missing the helper checks in a fresh
+  child process every 2 s and restarts itself (exec) once it is granted.
 - **Applying it:** a CGEventTap (session level, head insert, active) on
   keyDown, keyUp, flagsChanged and mouse down/up/drag events. If the effective
   mask is non-empty, OR the matching `CGEventFlags` (Shift, Control,

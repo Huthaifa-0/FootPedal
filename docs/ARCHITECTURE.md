@@ -366,3 +366,70 @@ Editable UI", frames 4:8, 4:72, 4:150 and 4:227).
   `Info.plist` declares Bluetooth use for macOS.
 - **Test mode:** the "Test without sending keys" switch renews a 30-second
   lease on the FootPedal every 10 s (`SET_TEST_MODE`).
+
+## Bluetooth power switch (D3)
+
+A switch on D3 (to ground, internal pull-up) turns Bluetooth off so the
+battery lasts (design: `docs/superpowers/specs/2026-12-14-bluetooth-power-switch-design.md`).
+
+- **Policy** (`src/power/power_policy.*`, host-tested): switch debounced
+  (50 ms); switch on → as before; off with USB power → Bluetooth off, USB keeps
+  working, never sleeps; off without USB for 750 ms → sleep.
+- **Board side** (`src/power/power_hw.*`): on the prototype open (HIGH) = on, closed = off
+  (`kPowerSwitchOnLevel`); the closed off position draws ~0.1–0.25 mA through
+  the pull-up while asleep (wiring closed = on would avoid it). USB power is VBUS (`sd_power_usbregstatus_get`). Sleep is System
+  OFF with D3 armed to wake on the on level; USB power wakes it by itself.
+  Waking is a reset: settings and pairings are kept.
+- **Bluetooth off** (`BleHidTransport::setEnabled(false)`): held keys are
+  released on the live link first, then it disconnects and advertising stays
+  stopped; `hostReady()` is false at once so output never picks it.
+- **Status:** `GET_STATUS` byte 23; the configurator shows "Off (switch)".
+- LED: three green blinks when on (also at power-up), three red when off.
+
+## Mac helper (macOS only)
+
+macOS keeps modifier state per keyboard: a letter typed on the built-in
+keyboard carries only that keyboard's Shift, so holding a pedal set to Shift
+does nothing for it (measured 2026-12-09, see docs/TEST_PLAN.md). The pedal
+cannot fix this; the FootPedal Helper does, on the Mac, in both directions
+(pedal Shift + laptop letter, and laptop Shift or Command + pedal key)
+(`mac-helper/`, design in
+`docs/superpowers/specs/2026-12-09-mac-modifier-helper-design.md`).
+
+- **What it is:** `FootPedal Helper.app` (`org.footpedal.helper`, no Dock
+  icon), Swift built with `swiftc` by `tools/build_mac_helper.sh`, shipped
+  inside `FootPedal.app/Contents/Library/LoginItems/`
+  (`app/src-tauri/tauri.macos.conf.json`). Needs macOS 13.
+- **How it works:** IOHIDManager matches the pedal (product "FootPedal", USB
+  0x2886/0x8044 or Bluetooth LE) and every keyboard, and receives only their
+  modifier keys (page 0x07, 0xE0–0xE7), per device; the held set is the OR
+  over devices and a removed device drops its keys (`ModifierCore.swift`,
+  unit-tested). A CGEventTap ORs those flags into every key and mouse event.
+- **No stuck modifiers:** every 2 s each held key is re-read from its device
+  and dropped if it is up (a missed release); everything is cleared when
+  Secure Input (password fields) turns on or off and when Input Monitoring is
+  lost.
+  It never posts events, and never reads, logs or keeps what is typed, so a
+  helper that stops cannot leave a key held.
+- **Login:** `SMAppService.mainApp` registers the helper bundle itself as a
+  login item (checked 2026-12-14: accepted when nested in FootPedal.app, so no
+  LaunchAgent fallback is used). One instance per user (lock file
+  `~/Library/Application Support/FootPedal/helper.lock`, holding its pid).
+- **Interface:** the configurator runs the executable with `--status`,
+  `--enable`, `--disable` or `--request-permissions`; each prints one JSON
+  line (`app/src-tauri/src/helper.rs`).
+- **Permissions:** macOS charges Input Monitoring and Accessibility to the app
+  that started a program, which is the configurator when it runs the
+  executable. So the commands never check or ask for permissions themselves:
+  `--enable` starts the helper through LaunchServices (`open -g`) with
+  `--ask`, which shows the two prompts as "FootPedal Helper";
+  `--request-permissions` signals the running helper (SIGUSR1) to ask again.
+  The running helper writes what it may do to `helper-state.json` every 2 s,
+  and `--status` reads it. Without a permission it keeps retrying every 2 s.
+  macOS does not tell a running process that Input Monitoring was granted,
+  so while it is missing the helper asks a fresh child process
+  (`--check-input-monitoring`) and restarts itself (exec, same pid) once it
+  is.
+- **Dev caveat:** the helper is signed ad hoc, so macOS may forget its
+  permissions after each rebuild. Turn them off and on again in System
+  Settings when testing.

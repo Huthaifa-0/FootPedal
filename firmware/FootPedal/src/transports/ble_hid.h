@@ -39,6 +39,10 @@ class BleHidTransport : public HidTransport {
   // unapproved pairing must never receive input).
   bool hostReady();
   bool connected();
+  // Power switch: off disconnects, stops advertising and keeps it stopped;
+  // on starts advertising again (bonded computers reconnect by themselves).
+  void setEnabled(bool on);
+  bool enabled() const;
   bool bonded();
   // Forget all bonded hosts. Hosts must pair again afterwards.
   void clearBonds();

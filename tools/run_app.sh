@@ -24,7 +24,8 @@ need_build=0
 if [ "$need_build" = 0 ]; then
   # Rebuild if any app source is newer than the built app.
   newer=$(find "$root/app/ts" "$root/app/ui" "$root/app/src-tauri/src" \
-    "$root/app/src-tauri/tauri.conf.json" "$root/app/src-tauri/Cargo.toml" \
+    "$root/app/src-tauri/tauri.conf.json" "$root/app/src-tauri/tauri.macos.conf.json" \
+    "$root/app/src-tauri/Cargo.toml" "$root/mac-helper" \
     "$root/tools/footpedal-core/src" -newer "$app" -type f \
     ! -path "*/ui/js/*" 2>/dev/null | head -1)
   [ -n "$newer" ] && need_build=1

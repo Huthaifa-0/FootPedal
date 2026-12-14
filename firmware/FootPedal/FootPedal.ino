@@ -25,6 +25,8 @@
 #include "src/protocol/config_protocol.h"
 #include "src/protocol/serial_channel.h"
 #include "src/transports/ble_config.h"
+#include "src/power/power_policy.h"
+#include "src/power/power_hw.h"
 
 // Diagnostics builds add serial text output and self-test commands that can
 // simulate pedal presses, clear Bluetooth pairings and corrupt storage. They
@@ -45,6 +47,7 @@ static OutputManager output(inputState);
 static UsbHidTransport usbTransport;
 static BleHidTransport bleTransport;
 static ConnectionManager connection;
+static PowerPolicy power;  // Bluetooth power switch on D3
 static FlashSlotIO slotIO;
 static ConfigStore configStore(slotIO);
 
@@ -257,6 +260,11 @@ static void printBanner() {
   diag().print(digitalRead(D1));
   diag().print(F(" D2="));
   diag().println(digitalRead(D2));
+  diag().print(F("Power switch (D3): reads "));
+  diag().print(digitalRead(kPowerSwitchPin) == HIGH ? F("HIGH") : F("LOW"));
+  diag().print(powerSwitchOnRaw() ? F(" -> Bluetooth on") : F(" -> Bluetooth off"));
+  diag().print(F(", USB power: "));
+  diag().println(usbPowered() ? F("yes") : F("no"));
   diag().print(F("Pedal wiring:"));
   for (uint8_t i = 0; i < kPedalCount; ++i) {
     diag().print(F(" pedal "));
@@ -397,6 +405,7 @@ void DeviceProtocolHooks::fillStatus(DeviceStatusInfo& info) {
   info.uptimeMs = millis();
   info.pairingSecondsLeft = bleTransport.pairingSecondsLeft(millis());
   info.testMode = testMode();
+  info.bluetoothSwitchOff = !power.switchOn();
 }
 
 void DeviceProtocolHooks::setTestMode(const void* who, bool on) {
@@ -430,6 +439,12 @@ void setup() {
   bleConfig.addToScanResponse();
   bleTransport.startAdvertising();
 
+  // Bluetooth power switch: off at power-up (or on waking from sleep with it
+  // still off) means Bluetooth stays off; on battery the loop then sleeps.
+  powerSwitchBegin();
+  power.begin(millis(), powerSwitchOnRaw());
+  if (!power.switchOn()) bleTransport.setEnabled(false);
+
   // Load the stored mapping: newest valid slot, else defaults. A missing or
   // corrupt store never stops the device from working as a keyboard/mouse.
   const bool storageMounted = slotIO.begin();
@@ -447,8 +462,10 @@ void setup() {
   // Bluetooth pairing window: hold pedals 1 and 3 while powering up, or the
   // first power-up before any computer has been paired. (Pedals held at
   // power-up are ignored until released, so the gesture sends no keys.)
-  if ((pedals.heldAtStartMask() & 0x5) == 0x5 || bleTransport.noBondsStored())
+  if (power.switchOn() &&
+      ((pedals.heldAtStartMask() & 0x5) == 0x5 || bleTransport.noBondsStored()))
     bleTransport.openPairingWindow(millis());
+  if (power.switchOn()) showPowerChange(true);
 }
 
 void loop() {
@@ -475,6 +492,24 @@ void loop() {
   bleTransport.service(millis());
   bleConfig.service(millis());
   bleProtocol.tick(millis());
+
+  // Bluetooth power switch (src/power/power_policy.h).
+  const PowerDecision pd = power.update(millis(), powerSwitchOnRaw(), usbPowered());
+  if (pd.bluetoothAllowed != bleTransport.enabled() || pd.sleepNow) {
+    // Release everything on the live Bluetooth link before it goes away.
+    if (output.transport() == transportFor(ActiveTransport::Ble)) output.setTransport(nullptr);
+    if (pd.sleepNow) {
+      output.setTransport(nullptr);
+      bleTransport.setEnabled(false);
+      showPowerChange(false);
+      enterSystemOff();
+    }
+    bleTransport.setEnabled(pd.bluetoothAllowed);
+    showPowerChange(pd.bluetoothAllowed);
+#if FOOTPEDAL_DIAGNOSTICS
+    diag().println(pd.bluetoothAllowed ? F("POWER SWITCH: Bluetooth on") : F("POWER SWITCH: Bluetooth off"));
+#endif
+  }
 
   // Pick the single active transport. setTransport() performs the safe switch:
   // all-released reports on the old transport (if it can still take them),
