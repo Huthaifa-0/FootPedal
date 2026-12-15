@@ -364,8 +364,12 @@ Editable UI", frames 4:8, 4:72, 4:150 and 4:227).
   already-connected devices, because a paired pedal no longer advertises.
   Device work runs on a blocking thread, never the window's main thread.
   `Info.plist` declares Bluetooth use for macOS.
-- **Test mode:** the "Test without sending keys" switch renews a 30-second
-  lease on the FootPedal every 10 s (`SET_TEST_MODE`).
+- **Offline view:** with no FootPedal connected the window still shows the
+  three pedals, using the last settings read from one (kept in the window's
+  local storage) or the firmware defaults; every control that would change
+  settings is disabled until one connects.
+- **Test mode** (`SET_TEST_MODE`) stays in the firmware and the CLI
+  (`footpedal test-mode-check`); the app no longer offers it.
 
 ## Bluetooth power switch (D3)
 

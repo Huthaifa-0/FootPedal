@@ -76,7 +76,7 @@ live reloading instead of building it.
 | 5 — Automatic USB/BLE switching | Done: verified on macOS (19/19 self-test). Real unplug and charging-only USB need a battery (Milestone 9) |
 | 6 — On-device configuration storage | Done: verified on hardware (18/18 self-test) |
 | 7 — Configuration protocol | Done over USB serial (19/19 conformance) and BLE GATT (9/9 + 4/4 cross-channel on macOS). Bluetooth pairing window and trusted-computer rule added (host-tested; hardware check pending) |
-| 8 — Accessible desktop configurator | In progress: single-screen Tauri app styled after Lea's Figma design (live held states, recent input, assign/settings dialogs, "Test without sending keys" mode); connects by USB or, failing that, Bluetooth. First runs with the real pedal done on macOS (pedal order verified); Mac modifier helper built (hardware checks M1–M9 to run); Bluetooth keystrokes still an open issue |
+| 8 — Accessible desktop configurator | In progress: single-screen Tauri app styled after Lea's Figma design (live held states, recent input, assign/settings dialogs, pedals and mappings shown even when not connected); connects by USB or, failing that, Bluetooth. First runs with the real pedal done on macOS (pedal order verified); Mac modifier helper built (hardware checks M1–M9 to run); Bluetooth keystrokes still an open issue |
 | 9 — Battery and enclosure | Not started |
 | 10 — Release readiness | Not started |
 

@@ -51,8 +51,8 @@ Flash the diagnostics build first (`tools/build_firmware.sh --diagnostics
 | N5 | `footpedal pair`, then `footpedal status` | "Bluetooth pairing: open for … seconds" |
 | N6 | The Mac paired under m7 firmware reconnects after flashing m8 | Receives Service Changed. Configuration over BLE works **without** re-pairing (H5 passes) |
 | N7 | Mac asleep, USB connected, press pedal 1 | The Mac wakes (if macOS allows wake from this device). No wake on release, and no wake while idle |
-| N9 | Configurator: tick "Test without sending keys", press each pedal | The app shows Held and Recent input. Nothing reaches the computer (no Shift, no clicks). Untick, and pressing works again. Quitting the app while it's ticked ends test mode straight away. Leaving it ticked with the app frozen ends it within 30 s |
-| N10 | Configurator over Bluetooth: no USB cable, FootPedal paired and on, open FootPedal.app | macOS asks once for Bluetooth permission. The header says "Connected by Bluetooth". Reading, saving, test mode and the live pedal states all work. A computer that isn't paired gets no settings access |
+| N9 | Configurator with no FootPedal connected | The three pedals still show, with the last settings read from a FootPedal (or the defaults Shift / Ctrl / Alt on a first run) and the caption says which ("last known settings" or "default settings"). Pedal rows, Undo, Reset and Save do nothing; plugging the FootPedal in loads its settings and enables them |
+| N10 | Configurator over Bluetooth: no USB cable, FootPedal paired and on, open FootPedal.app | macOS asks once for Bluetooth permission. The header says "Connected by Bluetooth". Reading, saving and the live pedal states all work. A computer that isn't paired gets no settings access |
 | N8 | Production build (`tools/build_firmware.sh --upload <port>`) | `footpedal info` and `footpedal conformance` work. Typing in a serial monitor has no effect on the pedals |
 
 ## 3. Hardware: needs wired switches and/or a battery
@@ -93,7 +93,7 @@ permissions (ad-hoc signing): turn them off and on again in System Settings.
 | M1 | Hold pedal Shift over USB, type on the built-in keyboard (TextEdit) | Capitals. Release → lowercase straight away |
 | M2 | M1 over Bluetooth only (USB unplugged) | Same as M1 |
 | M3 | Unplug USB / turn the pedal off while holding Shift | No modifier stays: built-in typing is lowercase at once |
-| M4 | Tick "Test without sending keys", hold pedal Shift, type on the built-in keyboard | Lowercase: no modifier added |
+| M4 | Firmware test mode on (`footpedal test-mode-check`; the app no longer has a switch for it), hold pedal Shift, type on the built-in keyboard | Lowercase: no modifier added |
 | M5 | Quit the configurator; then log out and in | Pedal Shift still works with the built-in keyboard, with no window open |
 | M6 | Untick the switch | Status "Off.", `pgrep FootPedalHelper` empty, FootPedal Helper gone from System Settings → General → Login Items |
 | M7 | Turn off Accessibility (then Input Monitoring) for FootPedal Helper | Status names the missing permission; the buttons open the right System Settings page |

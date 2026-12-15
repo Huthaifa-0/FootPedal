@@ -160,6 +160,10 @@ main:focus { outline: none; }
 .assignment.selected .assignment-button { border-color: var(--fp-blue); }
 .assignment-button:hover::after,
 .assignment.selected .assignment-button::after { opacity: 0; }
+.assignment-button[aria-disabled="true"] { cursor: not-allowed; }
+.assignment-button[aria-disabled="true"]:hover { border-color: transparent; }
+.assignment-button[aria-disabled="true"]:hover::after { opacity: 0.45; }
+.text-button[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 .assignment-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 .assignment-name { flex: 1 1 auto; color: var(--fp-white); }

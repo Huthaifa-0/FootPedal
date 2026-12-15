@@ -17,7 +17,6 @@ interface Overview {
   link: "USB" | "Bluetooth";
   port: string; firmware: string; protocol: number; transport: string; usb_connected: boolean;
   bluetooth: string; settings: string; battery: number | null; pairing_seconds_left: number;
-  test_mode: boolean;
 }
 interface KeyChoice { group: string; name: string; usage: number; }
 interface Catalog { keys: KeyChoice[]; modifiers: [string, number][]; }
@@ -59,8 +58,28 @@ let pressed: boolean[] = [false, false, false];
 let editing: number | null = null;      // pedal index open in the assign dialog
 let connected = false;
 let inputLog: InputRecord[] = [];
-let testMode = false;
-let testModeTimer: number | undefined;
+
+// Shown while no FootPedal is connected: the last settings read from one, or
+// the built-in defaults (pedal 1 Shift, 2 Ctrl, 3 Alt) if none was ever seen.
+const LAST_CONFIG_KEY = "lastConfig";
+function keyPedal(modifiers: number): PedalView {
+  return { enabled: true, kind: "key", modifiers, key: 0, button: 0, vertical: 0, horizontal: 0, description: "" };
+}
+const DEFAULT_PEDALS: PedalView[] = [keyPedal(2), keyPedal(1), keyPedal(4)];
+let showingDefaults = false;   // true while the list shows the built-in defaults, not a pedal's settings
+
+function rememberConfig(p: PedalView[]): void {
+  localStorage.setItem(LAST_CONFIG_KEY, JSON.stringify(p));
+  showingDefaults = false;
+}
+function lastKnownConfig(): PedalView[] {
+  try {
+    const p = JSON.parse(localStorage.getItem(LAST_CONFIG_KEY) ?? "null") as PedalView[] | null;
+    if (Array.isArray(p) && p.length === 3) return p;
+  } catch { /* fall through to defaults */ }
+  showingDefaults = true;
+  return clone(DEFAULT_PEDALS);
+}
 
 // ---------------------------------------------------------------- labels
 
@@ -141,6 +160,7 @@ function renderAssignments(): void {
     li.classList.toggle("selected", editing === i);
     li.classList.toggle("disabled", !v.enabled);
     const button = el("button", { type: "button", className: "assignment-button", id: `row-${n}-button` });
+    if (!connected) button.setAttribute("aria-disabled", "true");
     button.append(
       el("span", { className: "assignment-name", textContent: `Pedal ${pad2(n)}` }),
       el("span", {
@@ -148,7 +168,7 @@ function renderAssignments(): void {
         textContent: !v.enabled ? "Off" : pressed[i] ? "Held" : "",
       }),
       el("span", { className: "chip", textContent: chipLabel(v) }),
-      el("span", { className: "visually-hidden", textContent: `${v.enabled ? `: ${longLabel(v)}` : ": turned off"}${changed ? " (changed, not saved)" : ""}. Change` }),
+      el("span", { className: "visually-hidden", textContent: `${v.enabled ? `: ${longLabel(v)}` : ": turned off"}${changed ? " (changed, not saved)" : ""}${connected ? ". Change" : ". Connect the FootPedal to change it"}` }),
     );
     // The chip already shows the short label; hide it from screen readers in favour of the long one.
     button.querySelector(".chip")!.setAttribute("aria-hidden", "true");
@@ -174,15 +194,20 @@ function renderDevice(): void {
     caption.textContent = `${held.map((i) => pad2(i + 1)).join(" + ")} · ${held.map((i) => chipLabel(draft![i])).join(" + ")} held`;
     caption.classList.add("live");
   } else {
-    caption.textContent = editing !== null ? `Pedal ${pad2(editing + 1)}` : connected ? "No pedal pressed" : "FootPedal not connected";
+    caption.textContent = editing !== null ? `Pedal ${pad2(editing + 1)}`
+      : connected ? "No pedal pressed"
+      : showingDefaults ? "Not connected · default settings"
+      : "Not connected · last known settings";
     caption.classList.remove("live");
   }
 }
 
 function renderActions(): void {
   const dirty = isDirty();
-  $("undo-button").setAttribute("aria-disabled", String(!dirty));
+  // Nothing that changes the settings works while no FootPedal is connected.
+  $("undo-button").setAttribute("aria-disabled", String(!dirty || !connected));
   $("save-button").setAttribute("aria-disabled", String(!dirty || !connected));
+  $("reset-button").setAttribute("aria-disabled", String(!connected));
 }
 
 function renderHistory(): void {
@@ -237,6 +262,7 @@ async function loadConfig(): Promise<void> {
     const c = await invoke<ConfigView>("get_config");
     saved = clone(c.pedals);
     draft = clone(c.pedals);
+    rememberConfig(c.pedals);
     setMessage("message", "");
   } catch (e) {
     setMessage("message", String(e), true);
@@ -273,8 +299,6 @@ async function poll(): Promise<void> {
     if (connected) {
       connected = false;
       pressed = [false, false, false];
-      window.clearInterval(testModeTimer);
-      showTestMode(false);   // the FootPedal ends test mode when the connection closes
       setConnection(false, "Offline");
       setMessage("message", "The FootPedal was disconnected. Connect it with a USB data cable, or make sure it is on and paired over Bluetooth.", true);
       renderAssignments();
@@ -282,31 +306,6 @@ async function poll(): Promise<void> {
     delay = 1500;
   }
   window.setTimeout(() => void poll(), delay);
-}
-
-// ---------------------------------------------------------------- test mode
-
-function showTestMode(on: boolean): void {
-  testMode = on;
-  $<HTMLInputElement>("test-mode").checked = on;
-  $("test-mode-notice").hidden = !on;
-}
-
-async function setTestMode(on: boolean): Promise<void> {
-  window.clearInterval(testModeTimer);
-  testModeTimer = undefined;
-  try {
-    const now = await invoke<boolean>("set_test_mode", { on });
-    showTestMode(now);
-    announce(now ? "Test mode on. The pedals are not sending anything to your computer." : "Test mode off. The pedals work normally again.");
-    // The FootPedal switches test mode off after 30 s unless renewed.
-    if (now) testModeTimer = window.setInterval(() => {
-      void invoke<boolean>("set_test_mode", { on: true }).then(showTestMode).catch(() => showTestMode(false));
-    }, 10000);
-  } catch (e) {
-    showTestMode(false);
-    setMessage("message", `Test mode could not be changed. ${String(e)}`, true);
-  }
 }
 
 // ---------------------------------------------------------------- assign dialog
@@ -341,7 +340,7 @@ function syncAssignVisibility(): void {
 }
 
 function openAssign(i: number): void {
-  if (!draft) return;
+  if (!draft || !connected) return;
   editing = i;
   const v = draft[i];
   $("assign-title").textContent = `Pedal ${pad2(i + 1)}`;
@@ -480,6 +479,7 @@ async function save(): Promise<void> {
     const c = await invoke<ConfigView>("save_config", { pedals: draft });
     saved = clone(c.pedals);
     draft = clone(c.pedals);
+    rememberConfig(c.pedals);
     setMessage("message", "Saved. The FootPedal uses the new settings now, and keeps them when unplugged.");
   } catch (e) {
     setMessage("message", `Not saved. ${String(e)} Your previous settings are still on the FootPedal.`, true);
@@ -488,6 +488,7 @@ async function save(): Promise<void> {
 }
 
 function undo(): void {
+  if (!connected) return;
   if (!isDirty() || !saved) return;
   draft = clone(saved);
   renderAssignments();
@@ -510,6 +511,7 @@ function confirmAction(title: string, text: string, ok: string): Promise<boolean
 }
 
 async function reset(): Promise<void> {
+  if (!connected) return;
   const ok = await confirmAction("Restore the default pedal actions?",
     "All three pedals go back to: pedal 1 Shift, pedal 2 Ctrl, pedal 3 Alt (Option). This replaces what is saved on the FootPedal now. Bluetooth pairings are not affected.",
     "Restore defaults");
@@ -519,6 +521,7 @@ async function reset(): Promise<void> {
     const c = await invoke<ConfigView>("reset_defaults");
     saved = clone(c.pedals);
     draft = clone(c.pedals);
+    rememberConfig(c.pedals);
     setMessage("message", "The default pedal actions are restored on the FootPedal.");
   } catch (e) {
     setMessage("message", `Nothing changed. ${String(e)}`, true);
@@ -675,7 +678,6 @@ async function start(): Promise<void> {
     $("history-clear").focus();
   });
 
-  $<HTMLInputElement>("test-mode").addEventListener("change", (e) => void setTestMode((e.target as HTMLInputElement).checked));
   $("settings-open").addEventListener("click", () => void openSettings());
   $("settings-close").addEventListener("click", closeSettings);
   $("settings-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeSettings(); });
@@ -697,6 +699,10 @@ async function start(): Promise<void> {
   }
   fillSelects();
   renderHistory();
+  // Show the pedals straight away; a FootPedal's own settings replace these when it connects.
+  saved = lastKnownConfig();
+  draft = clone(saved);
+  renderAssignments();
   await connect();
   void poll();
 }

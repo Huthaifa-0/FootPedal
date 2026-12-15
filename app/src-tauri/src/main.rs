@@ -64,7 +64,6 @@ struct Overview {
     settings: String,
     battery: Option<u8>,
     pairing_seconds_left: u16,
-    test_mode: bool,
 }
 
 #[derive(Serialize)]
@@ -236,7 +235,6 @@ async fn overview(app: tauri::AppHandle) -> Result<Overview, String> {
             settings: if s.from_flash { "Saved on the FootPedal".into() } else { "Built-in defaults".into() },
             battery: if s.battery == 0xFF { None } else { Some(s.battery) },
             pairing_seconds_left: s.pairing_seconds_left,
-            test_mode: s.test_mode,
         })
     }))
     .await
@@ -297,12 +295,6 @@ async fn open_pairing_window(app: tauri::AppHandle) -> Result<u16, String> {
     run(app, |state| with_device(state, |d| d.open_pairing_window())).await
 }
 
-/// Turn test mode on (or renew it) or off. Returns whether it is on now.
-#[tauri::command]
-async fn set_test_mode(app: tauri::AppHandle, on: bool) -> Result<bool, String> {
-    run(app, move |state| with_device(state, |d| d.set_test_mode(on).map(|(now_on, _)| now_on))).await
-}
-
 #[tauri::command]
 fn key_catalog() -> Catalog {
     Catalog {
@@ -325,7 +317,6 @@ fn main() {
             reset_defaults,
             clear_bluetooth_pairings,
             open_pairing_window,
-            set_test_mode,
             key_catalog,
             helper::helper_status,
             helper::helper_set_enabled,
