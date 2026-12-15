@@ -53,6 +53,7 @@ Flash the diagnostics build first (`tools/build_firmware.sh --diagnostics
 | N7 | Mac asleep, USB connected, press pedal 1 | The Mac wakes (if macOS allows wake from this device). No wake on release, and no wake while idle |
 | N9 | Configurator with no FootPedal connected | The three pedals still show, with the last settings read from a FootPedal (or the defaults Shift / Ctrl / Alt on a first run) and the caption says which ("last known settings" or "default settings"). Pedal rows, Undo, Reset and Save do nothing; plugging the FootPedal in loads its settings and enables them |
 | N10 | Configurator over Bluetooth: no USB cable, FootPedal paired and on, open FootPedal.app | macOS asks once for Bluetooth permission. The header says "Connected by Bluetooth". Reading, saving and the live pedal states all work. A computer that isn't paired gets no settings access |
+| N11 | Windows: install, then uninstall from Settings > Apps (app closed, then again with the app open) | No admin prompt either way. Afterwards: no FootPedal in Apps or the Start menu, the pedal still types, its settings unchanged. With the app open the uninstaller asks to close it first. (Install/uninstall without the app open is also checked on every GitHub build) |
 | N8 | Production build (`tools/build_firmware.sh --upload <port>`) | `footpedal info` and `footpedal conformance` work. Typing in a serial monitor has no effect on the pedals |
 
 ## 3. Hardware: needs wired switches and/or a battery

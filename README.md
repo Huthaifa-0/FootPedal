@@ -7,8 +7,10 @@ You don't need the app to use the pedals.
 
 ## Run the app (quick start)
 
-The desktop app lets you see the pedals and change what each one does. These
-steps are for a Mac; they take about 10 minutes the first time, mostly
+The desktop app lets you see the pedals and change what each one does. On
+Windows, use the installer from the latest "Windows build" run on GitHub
+(Actions tab); installing and uninstalling are in [docs/WINDOWS.md](docs/WINDOWS.md).
+These steps are for a Mac; they take about 10 minutes the first time, mostly
 waiting for the build.
 
 **1. Install the tools (once).** You need Xcode's command-line tools, Rust and

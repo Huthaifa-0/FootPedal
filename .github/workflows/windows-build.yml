@@ -41,10 +41,48 @@ jobs:
         working-directory: app
         run: npx tauri build
 
+      # Install silently, then uninstall the way Settings > Apps does, and
+      # check nothing is left: program files, Apps entry, Start menu shortcut.
+      - name: Check install and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Find-Entry {
+            Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+              ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -eq 'FootPedal' }
+          }
+          function Find-AppExe($d) {
+            Get-ChildItem $d -Filter '*.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike 'uninstall*' }
+          }
+          function Find-Shortcuts {
+            Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", "$env:USERPROFILE\Desktop" -Recurse -Filter 'FootPedal*.lnk' -ErrorAction SilentlyContinue
+          }
+          $setup = Get-ChildItem 'app/src-tauri/target/release/bundle/nsis/*-setup.exe' | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+
+          $entry = Find-Entry
+          if (-not $entry) { throw 'Installed, but FootPedal is not listed in Settings > Apps' }
+          $dir = $entry.InstallLocation.Trim('"')
+          $uninstaller = $entry.UninstallString.Trim('"')
+          Write-Host "Installed in $dir; uninstaller $uninstaller"
+          $exe = Find-AppExe $dir
+          if (-not $exe) { throw 'App not found after install' }
+          Write-Host "App: $($exe.Name)"
+          if (-not (Test-Path $uninstaller)) { throw 'Uninstaller missing' }
+          if ($entry.PSPath -like '*HKEY_LOCAL_MACHINE*') { throw 'Installed for all users (needs admin to remove)' }
+          $hadShortcuts = @(Find-Shortcuts).Count
+          Write-Host "Start menu / desktop shortcuts: $hadShortcuts"
+
+          Start-Process $uninstaller -ArgumentList '/S' -Wait
+          # The uninstaller hands over to a copy of itself; wait for it to finish.
+          for ($i = 0; $i -lt 60 -and ((Find-AppExe $dir) -or (Find-Entry)); $i++) { Start-Sleep 1 }
+          if (Find-AppExe $dir) { throw 'App still there after uninstall' }
+          if (Find-Entry) { throw 'Still listed in Settings > Apps after uninstall' }
+          if (@(Find-Shortcuts).Count -gt 0) { throw 'Shortcuts left after uninstall' }
+          Write-Host 'Uninstall removed the app, its Apps entry and its shortcuts.'
+
       - uses: actions/upload-artifact@v4
         with:
           name: FootPedal-Windows
-          path: |
-            app/src-tauri/target/release/bundle/nsis/*.exe
-            app/src-tauri/target/release/bundle/msi/*.msi
+          path: app/src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
